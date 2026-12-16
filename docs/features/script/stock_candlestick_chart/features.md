@@ -5,6 +5,7 @@
 - Reuse the shared modules in this project (rather than copying their logic) as much as possible.
 - Get the data through stock_data.py's daily_history() (never from a provider directly), served by price_source.py: EODHD (EODHD_API_KEY), or Alpha Vantage (ALPHAVANTAGE_API_KEY) for Indian tickers, chosen from the Yahoo-notation ticker. Until 2026-10-21 this used Yahoo Finance's chart endpoint, which fails the source audit.
 - Show any notes price_source returns (e.g. a free plan returning less history than asked).
+- Use cli_utils.py's show_unavailable() to check, before fetching, that an interactive window can be opened.
 - Use yahoo_finance.py's add_window_args() and build_params() for the window, and stock_data.py's label() for the heading.
 - Use indicators.py's moving_average() and moving-average crossover functions.
 - Use matplotlib to draw the chart.
@@ -37,5 +38,6 @@
 - Write stdout and stderr as UTF-8 on every platform, so non-ASCII text (°, accents, CJK, emoji) neither garbles nor crashes the script when output is piped on Windows.
 - On failure:
     - A runtime or data failure (including matplotlib not being installed) exits with code 1, with "Error: ..." on stderr.
+    - Asking for the interactive window where matplotlib can't open one (no display, so it uses a non-interactive backend such as Agg) exits with code 1, saying to leave the window out and write the PNG, before any network call.
     - An invalid option value exits with code 2, before any network call.
     - A date not in YYYY-MM-DD form exits with code 1 ("invalid date ..."), also before any network call.

@@ -7,6 +7,7 @@ import datetime as dt
 import pytest
 
 import stock_candlestick_chart as scdl
+import stock_data
 
 
 class TestParseMaArg:
@@ -87,3 +88,27 @@ class TestMain:
             scdl.main(["AAA", "--start", "not-a-date"])
         assert exc.value.code == 1
         assert "invalid date" in capsys.readouterr().err
+
+
+class TestShowWithoutDisplay:
+    def test_show_refused_before_fetching(self, monkeypatch, capsys):
+        def no_fetch(*args, **kwargs):
+            raise AssertionError("fetched prices despite --show being unusable")
+
+        monkeypatch.setattr(stock_data, "daily_history", no_fetch)
+        monkeypatch.setattr(scdl, "show_unavailable", lambda: "--show needs a display")
+        with pytest.raises(SystemExit) as exc:
+            scdl.main(["AAA", "--show"])
+        assert exc.value.code == 1
+        assert capsys.readouterr().err.strip() == "Error: --show needs a display"
+
+    def test_show_check_skipped_without_show(self, monkeypatch, capsys):
+        def boom():
+            raise AssertionError("checked the display without --show")
+
+        monkeypatch.setattr(scdl, "show_unavailable", boom)
+        monkeypatch.setattr(stock_data, "daily_history",
+                            lambda *a, **k: (_ for _ in ()).throw(ValueError("stop here")))
+        with pytest.raises(SystemExit) as exc:
+            scdl.main(["AAA"])
+        assert exc.value.code == 1

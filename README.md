@@ -1709,6 +1709,7 @@ See [`yahoo_finance.py`](#yahoo_financepy) for `build_params()`, [`stock_data.py
 - A `--last` value below 1 is rejected by argument parsing (exit code 2), before any request is made.
 - If no complete bars fall in the window, the script prints `Error: no price data found for '<SYMBOL>'` and exits with status code 1.
 - If matplotlib isn't installed, it prints `Error: matplotlib is required (pip install matplotlib)` and exits with status code 1.
+- `--show` where matplotlib can't open a window (no display, so it falls back to the non-interactive Agg backend, or `MPLBACKEND` names one) prints `Error: --show needs a display, but matplotlib is using its non-interactive 'agg' backend …; leave out --show to write the chart to a PNG instead` and exits with status code 1, before fetching any prices (`cli_utils.show_unavailable()`).
 
 ### Notes / limitations
 
@@ -1718,7 +1719,7 @@ See [`yahoo_finance.py`](#yahoo_financepy) for `build_params()`, [`stock_data.py
 - Candle bodies and the moving averages use the **raw** open/high/low/close — prices are not split/dividend-adjusted, so a split inside the window shows up as a large gap.
 - Moving averages are computed only from bars in the fetched window (plus the `--last` padding). A window near or above the number of bars available renders a short line or nothing at all — widen `--range` / `--last` to give a long average enough history.
 - The figure width scales with the bar count (`~0.11 in` per bar), so a long daily range produces a very wide, short image — use `--interval 1wk` or `1mo` for multi-year spans.
-- `--show` needs a working matplotlib GUI backend and a display; in a headless environment omit it and read the PNG.
+- `--show` needs a working matplotlib GUI backend and a display; in a headless environment it is refused up front (see Error handling), so omit it and read the PNG. A backend that is interactive but still can't reach a display (e.g. `MPLBACKEND=TkAgg` with no X server) isn't caught by that check and fails inside matplotlib.
 - Prices are end-of-day snapshots in the listing currency, and some markets quote in minor units — e.g. LSE returns `GBp` (pence).
 
 ---
@@ -1864,6 +1865,7 @@ See [`yahoo_finance.py`](#yahoo_financepy) for `build_params()`, [`stock_data.py
 - A `--benchmark` that fails to fetch, has no settled close in the window, or has none on the base date prints a `Warning: …` and is left off; the chart is still drawn. A benchmark with data does not count as "price data for any symbol": if every positional symbol fails, the script still exits 1.
 - Giving only the benchmark (e.g. `^GSPC --benchmark ^GSPC`) is rejected by argument parsing (exit code 2), before any request is made.
 - If matplotlib isn't installed, it prints `Error: matplotlib is required (pip install matplotlib)` and exits with status code 1.
+- `--show` where matplotlib can't open a window (no display, so it falls back to the non-interactive Agg backend, or `MPLBACKEND` names one) prints `Error: --show needs a display, but matplotlib is using its non-interactive 'agg' backend …; leave out --show to write the chart to a PNG instead` and exits with status code 1, before fetching any prices (`cli_utils.show_unavailable()`).
 
 ### Notes / limitations
 
@@ -1873,7 +1875,7 @@ See [`yahoo_finance.py`](#yahoo_financepy) for `build_params()`, [`stock_data.py
 - Tickers must be in Yahoo's notation, including the exchange suffix for non-US listings (`.L`, `.DE`, `.PA`, `.TO`, `.AX`, `.NS`, `.HK`, …; not `.SI` or `.T` for now); currency is not normalized across symbols, so comparing a USD-denominated stock against a GBp-denominated one is still valid (rebasing is currency-agnostic — it's a ratio) but the two would need converting to compare absolute price levels.
 - Non-stock symbols work too: indices (`^GSPC`, `^IXIC`, `^HSI`; `^FTSE` returns no data), currency pairs (`EURUSD=X`; `JPY=X` is USD/JPY, priced in the quote currency), and crypto (`BTC-USD`). Futures (`=F`) aren't supported for now. A currency pair's volume isn't real traded volume; crypto has a row for every calendar day including weekends; markets that trade around the clock can include today's still-moving bar. Crypto's weekend rows mean a weekend base date drops every non-crypto symbol.
 - A benchmark from a different market is subject to the same exact-date rule: `0700.HK --benchmark ^GSPC` loses the benchmark whenever the first Hong Kong session falls on a US holiday. Pick a base date both markets traded, or a benchmark from the stocks' own market (`^HSI`).
-- `--show` needs a working matplotlib GUI backend and a display; in a headless environment omit it and read the PNG.
+- `--show` needs a working matplotlib GUI backend and a display; in a headless environment it is refused up front (see Error handling), so omit it and read the PNG. A backend that is interactive but still can't reach a display (e.g. `MPLBACKEND=TkAgg` with no X server) isn't caught by that check and fails inside matplotlib.
 
 ---
 
@@ -6831,7 +6833,7 @@ Coverage spans the pure logic (`indicators.py`, `valuation.py`, `yahoo_finance.p
 
 ## cli_utils.py
 
-Small helpers shared by the command-line scripts: UTF-8 output, uniform error exits, URL-scheme validation, integer-argument validation, `.env` loading, and the result-list formatting/printing shared by the six `web_search_*.py` scripts that return a flat `[{rank, title, url, snippet}, ...]` array (`web_search_perplexity.py`'s different answer-plus-sources shape doesn't use these last two). Not a CLI — it is imported, not run.
+Small helpers shared by the command-line scripts: UTF-8 output, uniform error exits, URL-scheme validation, integer-argument validation, `.env` loading, the chart scripts' `--show` check, and the result-list formatting/printing shared by the six `web_search_*.py` scripts that return a flat `[{rank, title, url, snippet}, ...]` array (`web_search_perplexity.py`'s different answer-plus-sources shape doesn't use these last two). Not a CLI — it is imported, not run.
 
 ### Requirements
 
@@ -6847,6 +6849,7 @@ Small helpers shared by the command-line scripts: UTF-8 output, uniform error ex
 - `require_env(name, script, as_json=False)` — Returns environment variable `name`, or calls `die()` (status code 1) with `"<name> environment variable must be set. See the module docstring in <script> for how to obtain one."` if it is unset or empty. Used by the six `web_search_*.py` scripts that need an API key, each calling `load_dotenv()` first so a `.env` value counts.
 - `validate_url_scheme(url, as_json=False)` — Calls `die()` (status code 1) unless `url` starts with `http://` or `https://`. Shared by the `url_*.py` scripts (`url_content.py`, `url_availability.py`, `url_links.py`, `url_metadata.py`, `url_feed.py`, `url_broken_links.py`, `url_certificate.py`), which all take a URL positional and reject a bare domain/path before making any request.
 - `response_text(response)` — A `requests` response's body as text, decoded correctly. When the `Content-Type` header names no charset, `requests` falls back to ISO-8859-1 for `text/*`, which garbles UTF-8 pages ("—" comes out as "â€”"). In that case this uses the encoding `requests` detects from the bytes; a charset the server names is left alone. Used by `url_content.py`, `url_links.py` and `url_metadata.py` (not `url_availability.py`, which never reads the body).
+- `show_unavailable()` — `None` if matplotlib can open a chart window here, else the reason, for `die()`: `MATPLOTLIB_MISSING` when matplotlib isn't installed, or a message naming the backend when `matplotlib.get_backend()` is one of `NON_INTERACTIVE_BACKENDS` (`agg`, `cairo`, `pdf`, `pgf`, `ps`, `svg`, `template`), as on a machine with no display. `stock_candlestick_chart.py` and `stock_rebased_chart.py` call it before fetching when `--show` is given, and use `MATPLOTLIB_MISSING` for their own missing-matplotlib error.
 - `positive_int(value)` — An argparse `type` callable for an integer that must be `1` or greater; raises `argparse.ArgumentTypeError` on a non-integer or a value `< 1`. Wired to `--last` (the four price scripts), `--years` (`stock_intrinsic_value.py`), `--timeout` / `--max-chars` (the `url_*.py` scripts), the result-count flags of all seven `web_search_*.py` scripts, `--limit` (`hottest_tech_discussions.py`, `market_top_volume.py` and `osv_vulnerabilities.py`), and `--stock-limit` / `--discussion-limit` (`stock_tech_buzz_agent.py`), so a bad value is rejected at parse time (exit code 2) rather than after the request.
 - `non_negative_int(value)` — Like `positive_int`, but `0` is allowed; for options where 0 means "none" or "no limit": `--replies` / `--max-chars` (`hn_thread.py`) and `hn_search.py`'s `--max-chars` and `--min-points`.
 - `bounded_int(maximum)` — Returns an argparse `type` callable for an integer from `1` to `maximum` (rejected as `positive_int` does, or with `must be at most <maximum>`); wired to `--top` / `--depth` in `hn_thread.py`.

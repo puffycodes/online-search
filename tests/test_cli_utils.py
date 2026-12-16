@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sys
+import types
 
 import pytest
 import requests
@@ -24,6 +25,7 @@ from cli_utils import (
     redact,
     require_env,
     response_text,
+    show_unavailable,
     use_utf8_output,
     validate_url_scheme,
 )
@@ -299,6 +301,28 @@ class TestDie:
         assert exc.value.code == 1
         captured = capsys.readouterr()
         assert json.loads(captured.err) == {"error": "bad symbol"}
+
+
+class TestShowUnavailable:
+    def fake_matplotlib(self, monkeypatch, backend):
+        module = types.SimpleNamespace(get_backend=lambda: backend)
+        monkeypatch.setitem(sys.modules, "matplotlib", module)
+
+    @pytest.mark.parametrize("backend", ["TkAgg", "QtAgg", "MacOSX", "module://custom"])
+    def test_interactive_backend_is_fine(self, monkeypatch, backend):
+        self.fake_matplotlib(monkeypatch, backend)
+        assert show_unavailable() is None
+
+    @pytest.mark.parametrize("backend", ["agg", "Agg", "pdf", "svg", "cairo"])
+    def test_non_interactive_backend_explained(self, monkeypatch, backend):
+        self.fake_matplotlib(monkeypatch, backend)
+        message = show_unavailable()
+        assert f"non-interactive {backend.lower()!r} backend" in message
+        assert "leave out --show" in message
+
+    def test_missing_matplotlib(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "matplotlib", None)
+        assert show_unavailable() == "matplotlib is required (pip install matplotlib)"
 
 
 class TestUseUtf8Output:

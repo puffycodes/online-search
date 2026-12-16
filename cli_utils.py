@@ -6,7 +6,8 @@ fetched pages, the ``positive_int`` argparse
 ``type``, ``.env`` loading and API-key lookup, HTTP errors that keep the
 provider's reason and messages with API keys redacted, and the result-list
 formatting/printing shared by the ``web_search_*.py`` scripts that
-return a flat list of results.
+return a flat list of results, and the check the chart scripts make
+before ``--show`` that matplotlib can open a window.
 
 Not a CLI itself - this module is imported, not run.
 """
@@ -204,6 +205,36 @@ def response_text(response):
     if "charset=" not in content_type.lower() and detected:
         response.encoding = detected
     return response.text
+
+
+# matplotlib's built-in backends that can't open a window (its
+# BackendFilter.NON_INTERACTIVE list, as of matplotlib 3.11).
+NON_INTERACTIVE_BACKENDS = frozenset({"agg", "cairo", "pdf", "pgf", "ps", "svg", "template"})
+MATPLOTLIB_MISSING = "matplotlib is required (pip install matplotlib)"
+
+
+def show_unavailable():
+    """Why ``--show`` can't open a chart window here, or ``None`` if it can.
+
+    With no display (a headless server, SSH without X forwarding), matplotlib
+    falls back to its non-interactive Agg backend, and ``plt.show()`` only
+    warns ("FigureCanvasAgg is non-interactive, and thus cannot be shown")
+    and shows nothing. Asking matplotlib which backend it picked lets the
+    chart scripts refuse ``--show`` up front, before fetching any prices.
+    Shared by ``stock_candlestick_chart.py`` and ``stock_rebased_chart.py``.
+    """
+    try:
+        import matplotlib
+    except ImportError:
+        return MATPLOTLIB_MISSING
+    backend = matplotlib.get_backend().lower()
+    if backend in NON_INTERACTIVE_BACKENDS:
+        return (
+            f"--show needs a display, but matplotlib is using its non-interactive "
+            f"{backend!r} backend (no display found, or set by MPLBACKEND); "
+            f"leave out --show to write the chart to a PNG instead"
+        )
+    return None
 
 
 def positive_int(value):

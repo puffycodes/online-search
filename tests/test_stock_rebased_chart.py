@@ -200,3 +200,27 @@ class TestRenderChart:
         assert bench.get_linestyle() == "--"
         assert bench.get_color() == src.BENCHMARK_COLOR
         assert lines["AAA"].get_linestyle() == "-"
+
+
+class TestShowWithoutDisplay:
+    def test_show_refused_before_fetching(self, monkeypatch, capsys):
+        def no_fetch(*args, **kwargs):
+            raise AssertionError("fetched prices despite --show being unusable")
+
+        monkeypatch.setattr(stock_data, "daily_history", no_fetch)
+        monkeypatch.setattr(src, "show_unavailable", lambda: "--show needs a display")
+        with pytest.raises(SystemExit) as exc:
+            src.main(["AAA", "BBB", "--show"])
+        assert exc.value.code == 1
+        assert capsys.readouterr().err.strip() == "Error: --show needs a display"
+
+    def test_show_check_skipped_without_show(self, monkeypatch, capsys):
+        def boom():
+            raise AssertionError("checked the display without --show")
+
+        monkeypatch.setattr(src, "show_unavailable", boom)
+        monkeypatch.setattr(stock_data, "daily_history",
+                            lambda *a, **k: (_ for _ in ()).throw(ValueError("stop here")))
+        with pytest.raises(SystemExit) as exc:
+            src.main(["AAA", "BBB"])
+        assert exc.value.code == 1

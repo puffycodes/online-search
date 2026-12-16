@@ -35,7 +35,7 @@ import requests
 
 import stock_data
 import yahoo_finance as yf
-from cli_utils import die, use_utf8_output
+from cli_utils import MATPLOTLIB_MISSING, die, show_unavailable, use_utf8_output
 from indicators import moving_average, moving_average_cross, moving_average_cross_flip
 
 VALID_INTERVALS = ["1d", "1wk", "1mo"]
@@ -339,6 +339,10 @@ def parse_args(argv=None):
 def main(argv=None):
     use_utf8_output()
     args = parse_args(argv)
+    if args.show:
+        problem = show_unavailable()
+        if problem:
+            die(problem)
 
     try:
         params = yf.build_params(
@@ -386,7 +390,7 @@ def main(argv=None):
             flip_dir, args.flip_ma, out_path, args.show, args.volume,
         )
     except ImportError:
-        die("matplotlib is required (pip install matplotlib)")
+        die(MATPLOTLIB_MISSING)
 
 
 if __name__ == "__main__":
