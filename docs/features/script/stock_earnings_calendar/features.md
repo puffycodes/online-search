@@ -17,7 +17,7 @@
     - Dividend: {{Ex-Dividend Date}} {{Payment Date}}, each flagged upcoming or past, and {{Last Dividend Amount}} with its ex-date.
         - Yahoo keeps the last dividend's dates until new ones are announced, so a date can be in the past.
         - For minor-unit listings (GBp, ILA, ZAc), give no currency for the amount: Yahoo does not say which currency it is in.
-    - Earnings history: one row per quarter (up to four), oldest first: {{Quarter End}} {{Fiscal Quarter}} {{Reported Date}} {{EPS Estimate}} {{EPS Actual}} {{Surprise}}
+    - Earnings history, headed with the reporting currency (left out when there is none): one row per quarter (up to four), oldest first: {{Quarter End}} {{Fiscal Quarter}} {{Reported Date}} {{EPS Estimate}} {{EPS Actual}} {{Surprise}}
 - State the trading currency and the reporting currency; EPS and revenue estimates are in the reporting currency, which can differ (e.g. VOD.L trades in GBp and reports in EUR).
 - Output:
     - {{Company Name}} {{Symbol}} {{Exchange}} {{Currency}}

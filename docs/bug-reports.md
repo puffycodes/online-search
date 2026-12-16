@@ -37,3 +37,17 @@ never reused or changed, so commits and other documents can refer to it.
       gets no category, `daily_maxima()` skips it, and `get_air_quality()` turns it
       into `None`. Covered by offline tests; there's no live case to rerun, since
       Open-Meteo hasn't been seen sending `NaN`.
+
+- **BR-2026-003** — 16 December 2026:
+    - Found while adding tests, not seen in a live run: `stock_earnings_calendar.py`'s
+      text report headed the earnings history `Earnings history (EPS, None)` when the
+      view had neither a reporting currency nor a trading currency.
+    - The heading was built as `f"... (EPS, {currency})"` and then tidied with
+      `.replace(", )", ")")`, which drops an empty currency but not `None`, which the
+      f-string prints as the word `None`. Only the text report was affected; `--json`
+      already gave `null`. It needs a provider to return no currency at all, which
+      should be rare.
+    - **Status: fixed** on 2026-12-16, in the commit that adds this entry:
+      `build_report()` now leaves the currency out of the heading when there is none
+      (`Earnings history (EPS)`). Covered by an offline test for both `None` and an
+      empty currency.

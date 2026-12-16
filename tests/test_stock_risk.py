@@ -309,3 +309,39 @@ class TestLoadSymbol:
         got, rows, _ = sr.load_symbol("AAA", {}, 2)
         assert got is history
         assert [d for d, _ in rows] == _days(1, 2)
+
+
+class TestPct:
+    @pytest.mark.parametrize("value, signed, text", [
+        (None, True, "-"), (None, False, "-"), (0.1234, True, "+12.3%"),
+        (-0.5, True, "-50.0%"), (0.1234, False, "12.3%"), (0.0, True, "+0.0%"),
+    ])
+    def test_formats(self, value, signed, text):
+        assert sr.pct(value, signed) == text
+
+
+class TestPrintReportDetails:
+    def _wire(self, monkeypatch, data, notes=()):
+        def load(symbol, params, last):
+            prices, offsets = data[symbol]
+            return _history(symbol=symbol, notes=list(notes)), _rows(prices, offsets), "close"
+
+        monkeypatch.setattr(yf, "build_params", lambda **k: {})
+        monkeypatch.setattr(sr, "load_symbol", load)
+
+    def test_history_notes_printed_under_the_heading(self, monkeypatch, capsys):
+        note = "EODHD's free plan covers only the last year"
+        self._wire(monkeypatch, {"AAA": ([1, 2, 3], None)}, notes=[note])
+        sr.main(["AAA"])
+        lines = capsys.readouterr().out.splitlines()
+        i = next(n for n, line in enumerate(lines) if line.startswith("AAA - Test (USD) - EODHD"))
+        assert lines[i + 1] == f"  note        : {note}"
+        assert lines[i + 2].startswith("  3 session(s), 2024-01-01 -> 2024-01-03")
+
+    def test_short_series_and_unknown_correlation(self, monkeypatch, capsys):
+        # Two sessions: no volatility; one shared session: no correlation.
+        self._wire(monkeypatch, {"AAA": ([10, 11], [0, 1]), "BBB": ([5, 6], [1, 2])})
+        sr.main(["AAA", "BBB"])
+        out = capsys.readouterr().out
+        assert out.count("  volatility  : - (needs at least 3 sessions)") == 2
+        assert "  AAA / BBB    -   (1 sessions)" in out

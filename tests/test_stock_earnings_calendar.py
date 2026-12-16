@@ -189,3 +189,27 @@ class TestMain:
         with pytest.raises(SystemExit) as exc:
             sec.main(["AAA", "--bogus"])
         assert exc.value.code == 2
+
+
+class TestReportWithoutEarnings:
+    def test_etf_style_view(self):
+        report = sec.build_report("SPY", sec.extract_calendar(_empty_view(), TODAY))
+        lines = report.splitlines()
+        assert lines[0] == "SPY - Triple A Inc.  (TST - USD)"
+        i = lines.index("Next earnings")
+        assert lines[i + 1] == "  No earnings date from Yahoo"
+        # No reporting currency given: the trading currency stands in.
+        assert "Earnings history (EPS, USD)" in lines
+
+    def test_heading_without_name_or_venue(self):
+        view = {**_empty_view(), "name": None, "exchange": None}
+        report = sec.build_report("AAA", sec.extract_calendar(view, TODAY))
+        assert report.splitlines()[0] == "AAA  (USD)"
+
+    @pytest.mark.parametrize("currency", [None, ""])
+    def test_no_currency_at_all_left_out_of_the_history_heading(self, currency):
+        # BR-2026-003: with no currency the heading read "Earnings history (EPS, None)".
+        view = {**_empty_view(), "currency": currency, "reporting_currency": currency}
+        report = sec.build_report("AAA", sec.extract_calendar(view, TODAY))
+        assert "Earnings history (EPS)" in report.splitlines()
+        assert "None" not in report

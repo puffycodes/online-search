@@ -147,7 +147,9 @@ def build_report(symbol, calendar):
         lines.append(f"  {'Last dividend':<18} {amount}")
 
     history = calendar["earnings_history"]
-    lines.append(f"\nEarnings history (EPS, {calendar['reporting_currency']})".replace(", )", ")"))
+    # Leave the currency out when there is none, rather than print "None".
+    cur = calendar["reporting_currency"]
+    lines.append(f"\nEarnings history (EPS, {cur})" if cur else "\nEarnings history (EPS)")
     if not history:
         lines.append("  No past quarters from Yahoo")
     else:

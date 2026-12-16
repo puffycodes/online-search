@@ -320,3 +320,17 @@ class TestMain:
         monkeypatch.setattr(um, "fetch_metadata", fake_fetch)
         um.main(["https://example.com", "--timeout", "3", "--json"])
         assert captured["timeout"] == 3
+
+
+class TestRelAsOneString:
+    def test_canonical_found_when_rel_is_not_split(self, monkeypatch):
+        # A parser set not to split multi-valued attributes gives rel as one string.
+        import bs4
+
+        real = bs4.BeautifulSoup
+        monkeypatch.setattr(bs4, "BeautifulSoup",
+                            lambda markup, parser: real(markup, parser, multi_valued_attributes=None))
+        html = ('<html><head><link rel="alternate stylesheet" href="/a.css">'
+                '<link rel="Canonical home" href=" /page "></head></html>')
+        meta = um.extract_metadata(html, "https://example.com/x/y")
+        assert meta["canonical"] == "https://example.com/page"
