@@ -17,6 +17,7 @@
     - If nothing matches, fail with "No location found matching '{{Location}}'."
 - Retrieve the current air quality at that place.
 - Map the US AQI to its EPA category: Good, Moderate, Unhealthy for Sensitive Groups, Unhealthy, Very Unhealthy or Hazardous.
+- Treat a reading that is not a number (NaN) as missing, like a null one: it gets no category, the daily worst hour ignores it, and --json stays valid JSON.
 - Retrieve the current pollen count for alder, birch, grass, mugwort, olive and ragweed, in grains/m³.
     - Pollen is only modelled for Europe; elsewhere every value is missing.
 - Never combine the US AQI and the European AQI; they use different scales.

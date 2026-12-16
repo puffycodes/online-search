@@ -766,15 +766,16 @@ These are set as constants near the top of the file — edit them directly to ch
 
 ### API reference
 
-- `us_aqi_category(us_aqi)` — Maps a US AQI value to its EPA category label (`Good`, `Moderate`, `Unhealthy for Sensitive Groups`, `Unhealthy`, `Very Unhealthy`, `Hazardous`); returns `None` if `us_aqi` is `None`.
+- `reading(value)` — `value`, or `None` when it is missing: `None` or `NaN`. Open-Meteo sends JSON `null` for a missing value, but Python's `json` also reads a bare `NaN`, which fails every comparison (it would land past every AQI band) and which `max()` keeps or drops depending on its position, so every reading passes through this first.
+- `us_aqi_category(us_aqi)` — Maps a US AQI value to its EPA category label (`Good`, `Moderate`, `Unhealthy for Sensitive Groups`, `Unhealthy`, `Very Unhealthy`, `Hazardous`); returns `None` if `us_aqi` is missing (`None` or `NaN`).
 - `fetch_current_air_quality(latitude, longitude)` — Fetches the `current` object for a coordinate pair from Open-Meteo's air quality endpoint.
 - `fetch_hourly_air_quality(latitude, longitude, start=None, end=None)` — Fetches the hourly air-quality forecast (`HOURLY_FIELDS`: US and European AQI and pollen): between two dates when given (as [`trip_weather.py`](#trip_weatherpy) asks), otherwise all `MAX_FORECAST_DAYS` (7) days from the place's today. Values run out after about 4–5 days (pollen about 3).
-- `daily_maxima(hourly)` — Reduces that hourly block to each local day's worst hour: `{date: {us_aqi, us_aqi_category, european_aqi, <plant>_pollen…, hours}}`, `hours` counting the hours with a US AQI; days with no values are left out.
+- `daily_maxima(hourly)` — Reduces that hourly block to each local day's worst hour: `{date: {us_aqi, us_aqi_category, european_aqi, <plant>_pollen…, hours}}`, `hours` counting the hours with a US AQI; a `NaN` hour counts as missing, and days with no values are left out.
 - `get_air_quality_forecast(location)` — Geocodes and returns `{location, admin1, country, latitude, longitude, days, note}` for `--forecast`, `days` in date order, or `None` for an unknown place.
 - `format_day_pollen(air)` — A day's pollen as `birch 3.2, grass 1`, `none` (all zero) or `-` (no data).
 - `forecast_table(dated)` — The forecast table's lines for `(date, daily_maxima() entry)` pairs, marking partial days; shared with `trip_weather.py`.
 - `format_forecast(row)` — Renders a `get_air_quality_forecast()` record: title, table (or "No forecast values returned.") and the `FORECAST_NOTE`.
-- `get_air_quality(location)` — Orchestrates geocoding (via `weather.geocode()`) and the current-air-quality fetch; returns the flattened `{location, admin1, country, latitude, longitude, us_aqi, us_aqi_category, european_aqi, pm2_5, pm10, carbon_monoxide, nitrogen_dioxide, sulphur_dioxide, ozone, alder_pollen, birch_pollen, grass_pollen, mugwort_pollen, olive_pollen, ragweed_pollen, time}` record, or `None` if the location can't be found.
+- `get_air_quality(location)` — Orchestrates geocoding (via `weather.geocode()`) and the current-air-quality fetch; returns the flattened `{location, admin1, country, latitude, longitude, us_aqi, us_aqi_category, european_aqi, pm2_5, pm10, carbon_monoxide, nitrogen_dioxide, sulphur_dioxide, ozone, alder_pollen, birch_pollen, grass_pollen, mugwort_pollen, olive_pollen, ragweed_pollen, time}` record (a `NaN` reading becomes `None`, so `--json` stays valid JSON), or `None` if the location can't be found.
 - `format_pollen(row)` — Renders a record's pollen counts as one `Pollen (grains/m³): alder …, birch …` line, or `Pollen: not available (Europe only)` when every pollen value is `None` or missing.
 - `format_air_quality(row)` — Renders a `get_air_quality()` record as a multi-line human-readable string (its place line comes from `weather.format_place()`).
 - `parse_args(argv=None)` — Parses the positional `LOCATION` plus `--forecast` and `--json`.

@@ -27,6 +27,7 @@ readable report.
 
 import argparse
 import json
+import math
 
 import requests
 
@@ -66,14 +67,28 @@ US_AQI_CATEGORIES = [
 ]
 
 
-def us_aqi_category(us_aqi):
-    """Map a US AQI value to its EPA category label, or None if us_aqi is None."""
-    if us_aqi is None:
+def reading(value):
+    """``value``, or None when it is missing: None or NaN.
+
+    Open-Meteo marks a missing value as JSON null (None), but Python's json
+    module also accepts a bare NaN token, and NaN fails every comparison:
+    it would fall through every AQI band, and max() keeps or drops it
+    depending on where it sits. So NaN is treated as missing everywhere.
+    """
+    if isinstance(value, float) and math.isnan(value):
         return None
+    return value
+
+
+def us_aqi_category(us_aqi):
+    """Map a US AQI value to its EPA category label, or None if it is missing
+    (None or NaN)."""
+    if reading(us_aqi) is None:
+        return None
+    # The last band's bound is infinity, so every number lands in a band.
     for upper_bound, label in US_AQI_CATEGORIES:
         if us_aqi <= upper_bound:
             return label
-    return US_AQI_CATEGORIES[-1][1]
 
 
 def fetch_current_air_quality(latitude, longitude):
@@ -124,7 +139,7 @@ def daily_maxima(hourly):
     hours}}, where each value is the day's maximum over the hours that have
     one (None if none do) and ``hours`` counts the hours with a US AQI, so
     a day the forecast only partly covers can be told apart. Days with no
-    value at all are left out.
+    value at all are left out. A NaN hour counts as missing, like None.
     """
     times = hourly.get("time") or []
     fields = ["us_aqi", "european_aqi", *POLLEN_FIELDS]
@@ -134,7 +149,7 @@ def daily_maxima(hourly):
         day = days.setdefault(date, {field: [] for field in fields})
         for field in fields:
             values = hourly.get(field) or []
-            value = values[i] if i < len(values) else None
+            value = reading(values[i]) if i < len(values) else None
             if value is not None:
                 day[field].append(value)
     result = {}
@@ -150,12 +165,14 @@ def daily_maxima(hourly):
 
 def get_air_quality(location):
     """Look up a location and return its current air quality as a flat
-    dict, or None if the location can't be found."""
+    dict, or None if the location can't be found. A NaN reading becomes
+    None, so it shows as missing and the --json output stays valid JSON."""
     place = geocode(location)
     if place is None:
         return None
 
-    current = fetch_current_air_quality(place["latitude"], place["longitude"])
+    raw = fetch_current_air_quality(place["latitude"], place["longitude"])
+    current = {key: reading(value) for key, value in raw.items()}
     us_aqi = current.get("us_aqi")
 
     return {

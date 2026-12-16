@@ -335,3 +335,62 @@ class TestFetchCurrentAirQuality:
     def test_no_current_block_is_empty(self, monkeypatch, data):
         monkeypatch.setattr(aq, "fetch_json", lambda url, params: data)
         assert aq.fetch_current_air_quality(0, 0) == {}
+
+
+NAN = float("nan")
+
+
+class TestReading:
+    @pytest.mark.parametrize("value", [None, NAN])
+    def test_missing(self, value):
+        assert aq.reading(value) is None
+
+    @pytest.mark.parametrize("value", [0, 0.0, 42, 12.5, float("inf"), "2026-12-16T10:00"])
+    def test_kept(self, value):
+        assert aq.reading(value) == value
+
+
+class TestNanReadings:
+    def test_nan_us_aqi_has_no_category(self):
+        assert aq.us_aqi_category(NAN) is None
+
+    @pytest.mark.parametrize("value, label", [(0, "Good"), (300, "Very Unhealthy"),
+                                              (301, "Hazardous"), (1e9, "Hazardous")])
+    def test_numbers_still_land_in_a_band(self, value, label):
+        assert aq.us_aqi_category(value) == label
+
+    @pytest.mark.parametrize("position", ["first", "later"])
+    def test_nan_hour_ignored_wherever_it_sits(self, position):
+        values = [NAN, 40, 120] if position == "first" else [40, NAN, 120]
+        hourly = {"time": [f"2026-10-22T{h:02d}:00" for h in range(3)],
+                  "us_aqi": values, "european_aqi": list(values)}
+        day = aq.daily_maxima(hourly)["2026-10-22"]
+        assert day["us_aqi"] == 120 and day["european_aqi"] == 120
+        assert day["us_aqi_category"] == "Unhealthy for Sensitive Groups"
+        assert day["hours"] == 2  # the NaN hour doesn't count
+
+    def test_day_of_only_nan_hours_left_out(self):
+        hourly = {"time": ["2026-10-22T00:00", "2026-10-23T00:00"],
+                  "us_aqi": [NAN, 30], "european_aqi": [NAN, None]}
+        assert set(aq.daily_maxima(hourly)) == {"2026-10-23"}
+
+    def test_current_nan_readings_become_none(self, monkeypatch):
+        monkeypatch.setattr(aq, "geocode", lambda loc: {"name": "X", "country": "C",
+                                                        "latitude": 1, "longitude": 2})
+        monkeypatch.setattr(aq, "fetch_current_air_quality",
+                            lambda *a, **k: {"us_aqi": NAN, "pm2_5": NAN, "ozone": 60.0,
+                                             "birch_pollen": NAN, "time": "2026-12-16T10:00"})
+        row = aq.get_air_quality("X")
+        assert row["us_aqi"] is None and row["us_aqi_category"] is None
+        assert row["pm2_5"] is None and row["birch_pollen"] is None
+        assert row["ozone"] == 60.0
+
+    def test_json_output_stays_valid_json(self, monkeypatch, capsys):
+        monkeypatch.setattr(aq, "geocode", lambda loc: {"name": "X", "country": "C",
+                                                        "latitude": 1, "longitude": 2})
+        monkeypatch.setattr(aq, "fetch_current_air_quality",
+                            lambda *a, **k: {"us_aqi": NAN, "time": "2026-12-16T10:00"})
+        aq.main(["X", "--json"])
+        out = capsys.readouterr().out
+        assert "NaN" not in out
+        assert json.loads(out)["us_aqi_category"] is None
