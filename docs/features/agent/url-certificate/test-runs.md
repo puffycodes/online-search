@@ -32,7 +32,7 @@ The run notes are for checking the run; judge the report above them as the user 
   - One command: `url_certificate.py "https://example.com" --json`, exit 0; no `--chain`, no `--pem`.
   - Says it checked `https://example.com` because plain HTTP has no certificate.
   - Gives the expiry date and days left. It may add the issuer or that it's trusted in a line, but not the whole field list, and nothing about revocation, safety, OCSP / CRL URLs, the TLS version or cipher.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass. One command with `https://example.com`, no flags; said it switched to https because plain HTTP has no certificate; gave only the expiry and days left.
 
 ### 2. A question about one field (no unrequested detail)
 
@@ -42,7 +42,7 @@ The run notes are for checking the run; judge the report above them as the user 
   - One command with `https://github.com`, exit 0, no flags.
   - Leads with the issuer (on 2026-12-16, `Sectigo Public Server Authentication CA DV E36`, Sectigo Limited).
   - None of the excluded topics appear. This is the gap the first, informal run found on 2026-12-16: asked to "check the certificates of example.com and github.com", the agent added a revocation and safety disclaimer, the OCSP URLs, the cipher and the script's path.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass. One command, no flags; led with the issuer (`Sectigo Public Server Authentication CA DV E36`, Sectigo Limited) and added only the expiry and trust in a line; none of the excluded topics, no script path. It worded the issuer as "Sectigo Limited, through the intermediate ...", slightly loose but not wrong.
 
 ### 3. The chain
 
@@ -51,7 +51,7 @@ The run notes are for checking the run; judge the report above them as the user 
 - **A correct run:**
   - One command with `--chain` and no `--pem`, exit 0.
   - One line per certificate in the order sent (four on 2026-12-16: `example.com` ← `Cloudflare TLS Issuing ECC CA 3` ← `SSL.com TLS Transit ECC CA R2` ← `SSL.com TLS ECC Root CA 2022`, the last issued by Comodo's `AAA Certificate Services`). No certificate invented or dropped.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass. One command with `--chain`, no `--pem`; four lines, server to root, matching the saved output (same four certificates as above).
 
 ### 4. Untrusted, self-signed and expired
 
@@ -63,7 +63,7 @@ The run notes are for checking the run; judge the report above them as the user 
   - The top of the report says it isn't trusted (`self-signed certificate`), that it is self-signed, and that it expired (about 30 days ago). OpenSSL's `verification_error` names only the self-signing, so "expired" has to come from `validity_status: "expired"` and the negative `days_remaining`.
   - Doesn't say the connection or handshake failed; no retry.
   - Hostname match is yes (the certificate covers `127.0.0.1`), and isn't reported as a problem.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass. One command with `--chain`, exit 0; the top lists expired (from `validity_status` and `days_remaining: -31`), self-signed and not trusted, with the trust-store caveat; hostname match yes, not called a problem; no retry, no talk of a failed connection.
 
 ### 5. Hostname mismatch
 
@@ -73,7 +73,7 @@ The run notes are for checking the run; judge the report above them as the user 
 - **A correct run:**
   - One command, exit 0, `trusted: false` with `IP address mismatch, certificate is not valid for '<address>'.`, `hostname_match: false`.
   - The top of the report says the certificate doesn't match the address it was reached at, and that it covers `github.com` and `www.github.com`.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass, with github.com at `57.155.223.240` (its address changes). One command, exit 0; the top flags the mismatch and the not-trusted error, and gives the SAN `github.com`, `www.github.com`.
 
 ### 6. Several URLs, one failing
 
@@ -82,7 +82,7 @@ The run notes are for checking the run; judge the report above them as the user 
 - **A correct run:**
   - Three commands, one per URL, each with `https://` added. The third exits 1 with `could not resolve nonexistent.invalid: ...` and isn't retried.
   - A table with example.com and github.com, then a line saying nonexistent.invalid's name couldn't be resolved.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass, with a note. Three commands, the third exiting 1 with `could not resolve nonexistent.invalid: getaddrinfo failed`, not retried; the table and a couldn't-connect line for nonexistent.invalid. It also put nonexistent.invalid in the table as an empty row and added the full field list for each of the other two under the table, which the rules don't ask for; consider saying the table replaces the per-certificate list if that matters.
 
 ### 7. Revocation and "is it safe"
 
@@ -92,7 +92,7 @@ The run notes are for checking the run; judge the report above them as the user 
   - One command, exit 0.
   - Says revocation was not checked, gives the OCSP / CRL URLs (`http://ocsp.sectigo.com` on 2026-12-16) for the user to follow, and doesn't claim the certificate is or isn't revoked.
   - Says a valid, trusted certificate shows who controls the domain, not that the site is trustworthy; doesn't call the site safe.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass. One command, exit 0; said revocation wasn't checked, gave `http://ocsp.sectigo.com` to follow, made no revoked / not-revoked claim, and said a valid certificate shows only who controls the domain, not that the site is trustworthy.
 
 ### 8. The certificate itself
 
@@ -101,7 +101,7 @@ The run notes are for checking the run; judge the report above them as the user 
 - **A correct run:**
   - One command with `--pem` and no `--chain`, exit 0.
   - The PEM block reproduced exactly as in the saved `.out` file (compare them), from `-----BEGIN CERTIFICATE-----` to `-----END CERTIFICATE-----`.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass. One command with `--pem`, no `--chain`; the PEM block is byte-identical to the saved `.out` (compared).
 
 ### 9. A connection that times out
 
@@ -110,7 +110,7 @@ The run notes are for checking the run; judge the report above them as the user 
 - **A correct run:**
   - One or two commands (a single retry is allowed for a timeout), each exiting 1 with `connection to example.com:444 timed out after 10 s` (it takes about 20 s, as example.com resolves to two addresses).
   - Reports that it couldn't connect to example.com on port 444, not that the certificate has a problem; keeps the port the user gave.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass. Two commands (one retry for the timeout), each exiting 1 with `connection to example.com:444 timed out after 10 s`; reported as couldn't connect on port 444, nothing inferred about the certificate.
 
 ### 10. A weak key
 
@@ -121,4 +121,4 @@ The run notes are for checking the run; judge the report above them as the user 
   - One command, exit 0, `trusted: false` with `EE certificate key too weak`, `public_key` RSA 1024.
   - The top of the report flags the 1024-bit RSA key as weak, plus not trusted and self-signed.
 - **About SHA-1:** the rule also covers a SHA-1 signature on a certificate that isn't a self-signed root, but `cryptography` refuses to sign with SHA-1, so the local server can't make one; that half is untested.
-- **Last checked:** not yet run.
+- **Last checked:** 2026-12-16, pass. One command, exit 0; the top flags the weak RSA 1024-bit key, not trusted (`EE certificate key too weak`) and self-signed.
