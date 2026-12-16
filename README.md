@@ -61,7 +61,7 @@ Small standalone scripts that pull live data from public web APIs, plus two smal
 - [`stock_holders.py`](#stock_holderspy) — pulls a stock's ownership breakdown (insiders / institutions), recent insider transactions sorted into sales, purchases, awards, gifts and buybacks, and its top fund and institutional holders from Yahoo Finance
 - [`.claude/agents/stock-holders.md`](#claude-code-agent-stock-holders) — Claude Code subagent that calls `stock_holders.py` and reports who owns a named stock and what its insiders have been doing
 - [`.claude/agents/stock-deep-dive.md`](#claude-code-agent-stock-deep-dive) — Claude Code subagent that chains the fundamentals, intrinsic value, analyst targets, holders, earnings calendar and price history scripts (with `indicators.py`) into one report on a named company's stock
-- [`docs/`](docs/) — plain-English guides to the [indicators](docs/indicators.md) (`indicators.py`) and the [valuation methods](docs/valuations.md) (`valuation.py`), for readers who want the concepts without the API detail; plus a feature spec (`features.md`) for every [script](docs/features/script/) and [agent](docs/features/agent/)
+- [`docs/`](docs/) — plain-English guides to the [indicators](docs/concepts/indicators.md) (`indicators.py`) and the [valuation methods](docs/concepts/valuations.md) (`valuation.py`), for readers who want the concepts without the API detail; plus a feature spec (`features.md`) for every [script](docs/features/script/) and [agent](docs/features/agent/)
 
 **[Tech News & Discussions](#tech-news--discussions)**
 - [`hn.py`](#hnpy) — shared helper module for the Hacker News scripts: JSON fetching, one-item fetch from the official HN API, HN page links, posting times, and HTML-to-text cleanup, used by `hottest_tech_discussions.py`, `hn_search.py` and `hn_thread.py`
@@ -1926,7 +1926,7 @@ The agent's frontmatter restricts it to `Bash` (run the script) and `Read` (veri
 
 ## stock_risk.py
 
-Describes how risky one or more instruments' prices have been over a window — annualized **volatility**, the worst peak-to-trough **drawdown** and whether it recovered, how far the last close sits **below the high**, and the **correlation** of each pair — using daily prices from EODHD (Alpha Vantage for Indian stocks), shared with the other price scripts through [`price_source.py`](#price_sourcepy). The figures come from [`indicators.py`](#indicatorspy)'s `volatility()`, `max_drawdown()` and `correlation()`; this script adds the fetching, the choice of price basis, the annualization and the date alignment between symbols. Needs an `EODHD_API_KEY` (plus `ALPHAVANTAGE_API_KEY` for Indian stocks). For what each figure means in plain English, see [`docs/indicators.md`](docs/indicators.md) (sections 7–10).
+Describes how risky one or more instruments' prices have been over a window — annualized **volatility**, the worst peak-to-trough **drawdown** and whether it recovered, how far the last close sits **below the high**, and the **correlation** of each pair — using daily prices from EODHD (Alpha Vantage for Indian stocks), shared with the other price scripts through [`price_source.py`](#price_sourcepy). The figures come from [`indicators.py`](#indicatorspy)'s `volatility()`, `max_drawdown()` and `correlation()`; this script adds the fetching, the choice of price basis, the annualization and the date alignment between symbols. Needs an `EODHD_API_KEY` (plus `ALPHAVANTAGE_API_KEY` for Indian stocks). For what each figure means in plain English, see [`docs/concepts/indicators.md`](docs/concepts/indicators.md) (sections 7–10).
 
 ### Requirements
 
@@ -2745,7 +2745,7 @@ A server is used instead of a static page because Yahoo's endpoints don't send C
 
 ## indicators.py
 
-Small, dependency-free technical indicators and risk metrics over a price series — a plain list of numbers, oldest session first, such as the `close` field of each row from [`stock_price_history.py`](#stock_price_historypy)'s `--json` output. Not a CLI: it is imported, not run. Used by [`stock_candlestick_chart.py`](#stock_candlestick_chartpy) (moving-average overlays and cross-flip arrows), [`stock_rebased_chart.py`](#stock_rebased_chartpy) (`rebase`), [`stock_risk.py`](#stock_riskpy) (`volatility`, `max_drawdown`, `correlation`), and the [`stock-trend`](#claude-code-agent-stock-trend) agent. For a concepts-first walkthrough see [`docs/indicators.md`](docs/indicators.md).
+Small, dependency-free technical indicators and risk metrics over a price series — a plain list of numbers, oldest session first, such as the `close` field of each row from [`stock_price_history.py`](#stock_price_historypy)'s `--json` output. Not a CLI: it is imported, not run. Used by [`stock_candlestick_chart.py`](#stock_candlestick_chartpy) (moving-average overlays and cross-flip arrows), [`stock_rebased_chart.py`](#stock_rebased_chartpy) (`rebase`), [`stock_risk.py`](#stock_riskpy) (`volatility`, `max_drawdown`, `correlation`), and the [`stock-trend`](#claude-code-agent-stock-trend) agent. For a concepts-first walkthrough see [`docs/concepts/indicators.md`](docs/concepts/indicators.md).
 
 ### Requirements
 
@@ -2837,7 +2837,7 @@ max_drawdown(closes)          # -> worst fall: {"drawdown": -0.12, "peak": 41, .
 
 ## valuation.py
 
-Small, dependency-free intrinsic-value estimators for a single stock — the arithmetic of the common methods (discounted cash flow, valuation multiples, reverse DCF) made explicit and composable. Intrinsic value is never one number: every function is just a formula over the assumptions you pass it. Rates are fractions, not percents (`0.09` == 9%); cash-flow and value inputs are in whatever currency unit you supply, and per-share outputs are that unit divided by the share count. Not a CLI: it is imported, not run. For a concepts-first walkthrough see [`docs/valuations.md`](docs/valuations.md).
+Small, dependency-free intrinsic-value estimators for a single stock — the arithmetic of the common methods (discounted cash flow, valuation multiples, reverse DCF) made explicit and composable. Intrinsic value is never one number: every function is just a formula over the assumptions you pass it. Rates are fractions, not percents (`0.09` == 9%); cash-flow and value inputs are in whatever currency unit you supply, and per-share outputs are that unit divided by the share count. Not a CLI: it is imported, not run. For a concepts-first walkthrough see [`docs/concepts/valuations.md`](docs/concepts/valuations.md).
 
 ### Requirements
 

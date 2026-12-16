@@ -1,6 +1,6 @@
 # Intrinsic-value methods — plain-English guide
 
-The functions in [`../valuation.py`](../valuation.py) estimate what a share is
+The functions in [`valuation.py`](../../valuation.py) estimate what a share is
 *worth* based on the business behind it, as opposed to what the market is
 charging for it today. That gap — worth vs. price — is what "is it cheap or
 expensive?" really asks.
@@ -8,7 +8,7 @@ expensive?" really asks.
 **There is no single true number.** Every method needs assumptions (how fast will
 cash flow grow? what return do you demand?), and the answer swings a lot when
 those assumptions change. These functions are just the arithmetic; you supply the
-assumptions — or [`../stock_intrinsic_value.py`](../stock_intrinsic_value.py)
+assumptions — or [`stock_intrinsic_value.py`](../../stock_intrinsic_value.py)
 pulls them from Yahoo Finance and runs all of them for you.
 
 All rates are **fractions**: `0.09` means 9%.

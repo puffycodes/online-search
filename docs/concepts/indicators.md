@@ -1,6 +1,6 @@
 # Price indicators — plain-English guide
 
-The functions in [`../indicators.py`](../indicators.py) take a list of prices
+The functions in [`indicators.py`](../../indicators.py) take a list of prices
 (usually daily closing prices, **oldest day first**) and turn it into something
 easier to read. A "session" just means one trading day.
 
@@ -193,7 +193,7 @@ Rebasing against day 1 (itself worth 100 before rescaling, coincidentally)
 leaves this particular series unchanged — the point is that `n` can be
 whichever day you want to treat as "the start," e.g. the day you'd have bought
 in, or a date shared across several stocks you're comparing (see
-[`stock_rebased_chart.py`](../README.md#stock_rebased_chartpy), which does
+[`stock_rebased_chart.py`](../../README.md#stock_rebased_chartpy), which does
 exactly this for a handful of tickers at once).
 
 **How to read it.** Above 100 = up since the base day; below 100 = down.
