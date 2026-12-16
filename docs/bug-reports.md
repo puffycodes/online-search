@@ -47,7 +47,7 @@ never reused or changed, so commits and other documents can refer to it.
       f-string prints as the word `None`. Only the text report was affected; `--json`
       already gave `null`. It needs a provider to return no currency at all, which
       should be rare.
-    - **Status: fixed** on 2026-12-16, in the commit that adds this entry:
+    - **Status: fixed** on 2026-12-16, in commit `470d858`, which also adds this entry:
       `build_report()` now leaves the currency out of the heading when there is none
       (`Earnings history (EPS)`). Covered by an offline test for both `None` and an
       empty currency.
