@@ -20,10 +20,12 @@
 - Output:
     - What the user asked for first (e.g. just the expiry date, who issued it, or which names it covers).
     - Otherwise, for the server's certificate: {{Subject}}, {{Issuer}}, valid from {{Not Before}} to {{Not After}} ({{Days Remaining}} days left), the names it covers (SAN), whether it matches the host, whether it is trusted, {{Public Key}}, {{Signature Algorithm}}, {{Validation Level}}, {{SHA-256 Fingerprint}}.
-    - Further detail (serial number, key usages, OCSP / CRL URLs, policies, Certificate Transparency timestamps) only when asked, or in a "full details" request.
+    - For a narrow question, the answer and at most a line on any problem, not the full field list.
+    - Further detail (serial number, key usages, OCSP / CRL URLs, policies, Certificate Transparency timestamps, TLS version and cipher) only when asked, or in a "full details" request.
+    - Nothing about revocation, safety or the OCSP / CRL URLs unless the user asks about them, and never the script's path or the commands run.
     - With the chain: one line per certificate, leaf to root: {{Subject}}, issued by {{Issuer}}, expiring {{Not After}}.
     - Point out problems prominently: expired or not yet valid, expiring within 30 days, hostname mismatch, self-signed, not trusted (with {{Verification Error}}), a weak key (RSA under 2048 bits) or a SHA-1 signature on a non-root certificate.
     - For several URLs, a table: {{URL}} {{Issuer}} {{Not After}} {{Days Remaining}} {{Trusted}}, plus any URL that failed and why.
 - Say, when the user asks whether a certificate is revoked or "safe", that revocation was not checked (only the OCSP / CRL URLs are reported), and that a valid certificate proves only who controls the domain, not that the site is trustworthy.
-- "Trusted" means trusted by the trust store of the machine the script ran on (its system store plus certifi's Mozilla bundle); a different browser or device may decide differently.
+- "Trusted" means trusted by the trust store of the machine the script ran on (its system store plus certifi's Mozilla bundle); a different browser or device may decide differently. Say so when the certificate isn't trusted or the user asks about a browser or device, not in every report.
 - Never fabricate certificate fields, dates, fingerprints or verification results.

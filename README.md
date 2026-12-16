@@ -6786,8 +6786,8 @@ Subagent definitions are loaded when a Claude Code session starts, so a newly ad
 
 1. Adds `https://` to a bare host name, replaces `http://` with `https://` (saying so), and keeps any port the user gave.
 2. Runs `python3 url_certificate.py "URL" --json` once per URL, adding `--chain` when the user asks about the chain, intermediates, the root or why a certificate isn't trusted, and `--pem` only when the user wants the certificate itself.
-3. Answers what the user asked first (just the expiry, the issuer, the names), otherwise reports the subject, issuer, validity and days left, SAN names, hostname match, trust, key, signature algorithm, validation level and SHA-256 fingerprint; further detail (serial, key usages, OCSP / CRL URLs, policies, CT timestamps) only when asked. With the chain, one line per certificate from server to root.
-4. Puts problems at the top: expired or not yet valid, expiring within 30 days, hostname mismatch, self-signed, not trusted (with the reason), an RSA key under 2048 bits, a SHA-1 signature on anything but a self-signed root.
+3. Answers what the user asked first (just the expiry, the issuer, the names), and for such a narrow question stops there; otherwise reports the subject, issuer, validity and days left, SAN names, hostname match, trust, key, signature algorithm, validation level and SHA-256 fingerprint. Further detail (serial, key usages, OCSP / CRL URLs, policies, CT timestamps, TLS version and cipher) only when asked; revocation and safety only when asked about; never the script's path or commands. With the chain, one line per certificate from server to root.
+4. Puts problems at the top, working each out from the fields rather than only from `verification_error` (which names one reason): expired or not yet valid, expiring within 30 days, hostname mismatch, self-signed, not trusted (with the reason), an RSA key under 2048 bits, a SHA-1 signature on anything but a self-signed root.
 5. For several URLs, gives a table (URL, issuer, expiry, days left, trusted) plus any that failed and why.
 6. Reports a connection or handshake failure differently from a certificate that was read but isn't trusted, retrying at most once and only for a transient network error.
 
@@ -6805,7 +6805,7 @@ The agent's frontmatter restricts it to the `Bash` tool only, since running the 
 - Requires `url_certificate.py` (and its `cryptography` dependency) to be present and runnable from the repo root.
 - "Trusted" means trusted by the trust store of the machine the script ran on; the agent says a different browser or device may decide differently.
 - Asked whether a certificate is revoked or a site "safe", it says revocation wasn't checked (only the OCSP / CRL URLs are reported) and that a valid certificate proves only who controls the domain, not that the site is trustworthy.
-- Being a prompt rather than code, the agent isn't covered by the offline test suite, and it has no `test-runs.md` yet.
+- Being a prompt rather than code, the agent isn't covered by the offline test suite. [`docs/features/agent/url-certificate/test-runs.md`](docs/features/agent/url-certificate/test-runs.md) lists targeted live runs of its judgement rules (http→https, a narrow question answered without unrequested detail, `--chain`, an untrusted expired self-signed certificate, a hostname mismatch, several URLs with a failure, revocation and safety questions, `--pem`, a timeout, a weak key), two of them against a local server from [`tls_test_server.py`](docs/features/agent/url-certificate/tls_test_server.py); not yet run. The "no unrequested detail" rules were tightened after the first informal run on 2026-12-16 added a revocation disclaimer, OCSP URLs, the cipher and the script's path unasked.
 - Inherits all the limitations of [`url_certificate.py`](#url_certificatepy) itself.
 
 ---

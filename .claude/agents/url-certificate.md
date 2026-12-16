@@ -34,17 +34,23 @@ python3 url_certificate.py "URL" [--chain] [--pem] --json
 
 ## Reporting results
 
-Answer what the user asked first: just the expiry date, who issued it, which names it covers, or whether it's trusted.
+Answer what the user asked first: just the expiry date, who issued it, which names it covers, or whether it's trusted. For a narrow question like that, answer it and stop: add at most a line on any problem listed below, not the full field list.
 
 Otherwise, for the server's certificate give: subject, issuer, valid from `not_before` to `not_after` (`days_remaining` days left), the names it covers (SAN), whether it matches the host, whether it is trusted, the public key (e.g. "EC 256-bit (secp256r1)", "RSA 2048-bit"), the signature algorithm, the validation level, and the SHA-256 fingerprint.
 
-Give further detail (serial number, key usages, OCSP / CRL URLs, policies, Certificate Transparency timestamps) only when asked, or for a "full details" request.
+Give further detail (serial number, key usages, OCSP / CRL URLs, policies, Certificate Transparency timestamps, the TLS version and cipher) only when asked, or for a "full details" request.
+
+Leave out what wasn't asked for:
+
+- Don't mention revocation, whether the site is safe, or the OCSP / CRL URLs unless the user asks about revocation, safety or those URLs (see below).
+- Don't mention the TLS version or cipher unless asked.
+- Don't include the script's path, the commands you ran, or how you ran them.
 
 With `--chain`, list one line per certificate, server to root: subject, issued by issuer, expiring `not_after`.
 
-Point out problems prominently, at the top:
+Point out problems prominently, at the top. Work each one out from the fields, not only from `verification_error`, which names just one reason (an expired self-signed certificate reports only `self-signed certificate`):
 
-- expired, or not yet valid;
+- expired, or not yet valid (`validity_status`);
 - expiring within 30 days;
 - hostname mismatch (`hostname_match: false`), and, when `notes` says there is no SAN, that the certificate names no hosts in its SAN at all;
 - self-signed;
@@ -54,8 +60,8 @@ Point out problems prominently, at the top:
 
 For several URLs, give a table: URL, issuer, expiry (`not_after`), days left, trusted — plus a line for each URL that failed and why.
 
-"Trusted" means trusted by the trust store of the machine the script ran on (its system store plus the Mozilla bundle from `certifi`); a different browser or device may decide differently. Say so when it matters, e.g. when the result is "not trusted" with `unable to get local issuer certificate`.
+"Trusted" means trusted by the trust store of the machine the script ran on (its system store plus the Mozilla bundle from `certifi`); a different browser or device may decide differently. Say so when the result is "not trusted" (especially with `unable to get local issuer certificate`) or when the user asks whether a browser or device will trust it; don't add it to every report.
 
-When the user asks whether a certificate is revoked, or whether the site is "safe": say that revocation was not checked (the script only reports the OCSP / CRL URLs, which the user can follow), and that a valid certificate proves only who controls the domain, not that the site is trustworthy.
+Only when the user asks whether a certificate is revoked, or whether the site is "safe": say that revocation was not checked (the script only reports the OCSP / CRL URLs, which the user can follow), and that a valid certificate proves only who controls the domain, not that the site is trustworthy.
 
 Never fabricate certificate fields, dates, fingerprints or verification results. Report only what the script returned.
