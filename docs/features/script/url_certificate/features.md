@@ -19,10 +19,10 @@
     - An optional --chain flag (off by default): report every certificate the server sends, not just the server's own (leaf) certificate.
     - An optional --pem flag (off by default): also output each reported certificate in PEM form.
 - Connect to {{Host}}:{{Port}} with SNI set to {{Host}}, and complete the TLS handshake.
-    - First try with verification against the default trust store (ssl.create_default_context()), so the result says whether a browser-like client would trust the certificate.
+    - First try with verification against the default trust store (ssl.create_default_context()), plus certifi's Mozilla bundle when certifi is installed (Windows' store holds only the roots it has already fetched, so on its own it calls many valid chains untrusted), so the result says whether a browser-like client would trust the certificate.
     - If verification fails, record {{Verification Error}} (the ssl error's reason, e.g. "certificate has expired", "self-signed certificate", "Hostname mismatch"), connect again without verification and still read the certificates. A certificate that fails verification is a successful lookup, not an error exit.
     - A connection failure (DNS, timeout, refused, reset) or a TLS handshake that fails for any reason other than verification (e.g. no shared protocol) is an error.
-    - Read the chain the server sent with SSLSocket.get_unverified_chain() (Python 3.13+). On older Python, read only the leaf with getpeercert(binary_form=True) and add a note that the chain needs Python 3.13.
+    - Read the chain the server sent with SSLSocket.get_unverified_chain() (Python 3.13+). On older Python, read only the leaf with getpeercert(binary_form=True) and, with --chain, add a note that the chain needs Python 3.13.
     - Also record the negotiated {{TLS Version}} and {{Cipher}}.
 - For each certificate reported, extract:
     - {{Version}} (v1/v2/v3).
@@ -47,7 +47,7 @@
     - {{Days Remaining}}: whole days from now until Not After (negative once expired), and a status: not yet valid, expired, expires within 30 days, or valid.
     - {{Hostname Match}}: whether {{Host}} matches a SAN entry (DNS names, with a wildcard matching exactly one leftmost label; IP addresses for an IP host). The subject CN is not used for matching; say so when the certificate has no SAN.
     - {{Self-Signed}}: issuer equals subject.
-    - {{Validation Level}}: DV / OV / IV / EV from the policies, or unknown.
+    - {{Validation Level}}: DV / OV / IV / EV from the policies (the highest one named), or unknown.
 - Check nothing beyond what the handshake gives: no OCSP or CRL request (revocation status is not checked; the URLs are reported for the user to follow), and no Certificate Transparency log lookup.
 - Output:
     - {{URL}} → {{Host}}:{{Port}}, {{TLS Version}}, {{Cipher}}

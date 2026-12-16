@@ -34,6 +34,7 @@ crawlers; for those the API's own terms decide.
 | Alpha Vantage | `alphavantage_price_history.py`, and through `price_source.py` Indian tickers in the four price scripts (added 2026-10-21) | Allowed (keyed); personal, non-commercial use | None |
 | Frankfurter | `exchange_rates.py` (checked and added 2026-10-27) | Allowed; no key, no quotas; blended rates free to use | Use the blended rates; a single provider's rates follow that provider's terms |
 | USGS earthquake catalog (ComCat) | `earthquakes.py` and the `earthquakes` agent (checked and added 2026-10-27) | Allowed; no key; US-government public domain | Credit the USGS as the source |
+| TLS handshakes with the servers of URLs the user gives | `url_certificate.py` and the `url-certificate` agent (added 2026-12-16) | Not a data source: only the TLS handshake, no HTTP request and no page, so robots.txt and AI opt-outs don't apply | None |
 
 ## Violations
 

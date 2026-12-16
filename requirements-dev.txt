@@ -2,4 +2,5 @@
 pytest>=7,<9
 requests
 defusedxml
+cryptography  # url_certificate.py
 tzdata  # time zones for weather.local_daily() on Windows, which has no system zone database

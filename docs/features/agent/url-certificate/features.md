@@ -25,5 +25,5 @@
     - Point out problems prominently: expired or not yet valid, expiring within 30 days, hostname mismatch, self-signed, not trusted (with {{Verification Error}}), a weak key (RSA under 2048 bits) or a SHA-1 signature on a non-root certificate.
     - For several URLs, a table: {{URL}} {{Issuer}} {{Not After}} {{Days Remaining}} {{Trusted}}, plus any URL that failed and why.
 - Say, when the user asks whether a certificate is revoked or "safe", that revocation was not checked (only the OCSP / CRL URLs are reported), and that a valid certificate proves only who controls the domain, not that the site is trustworthy.
-- "Trusted" means trusted by the trust store of the machine the script ran on; a different browser or device may decide differently.
+- "Trusted" means trusted by the trust store of the machine the script ran on (its system store plus certifi's Mozilla bundle); a different browser or device may decide differently.
 - Never fabricate certificate fields, dates, fingerprints or verification results.

@@ -100,6 +100,8 @@ Small standalone scripts that pull live data from public web APIs, plus two smal
 - [`url_metadata.py`](#url_metadatapy) — retrieves a web page at a given URL and extracts its title, meta description, canonical URL, and OpenGraph / Twitter-card tags, via BeautifulSoup (no API key)
 - [`.claude/agents/url-metadata.md`](#claude-code-agent-url-metadata) — Claude Code subagent that calls `url_metadata.py` and reports the title, description, canonical URL or link-preview tags of one or more URLs
 - [`.claude/agents/url-summary.md`](#claude-code-agent-url-summary) — Claude Code subagent that calls `url_content.py` once per given URL and reports a summary of each page's content
+- [`url_certificate.py`](#url_certificatepy) — reads the TLS certificate a server presents for an `https://` URL (handshake only, no page fetched) and reports its subject, issuer, validity, SAN names, key, fingerprints and extensions, whether it's trusted and matches the host, with `--chain` for the whole chain, via `ssl` and `cryptography` (no API key)
+- [`.claude/agents/url-certificate.md`](#claude-code-agent-url-certificate) — Claude Code subagent that calls `url_certificate.py` and reports a site's certificate, its expiry, issuer, names and chain, with any problems first
 
 **[Development](#development)**
 - [`tests/`](tests/) — offline `pytest` suite for every script, helper module and web app (see [`tests/README.md`](tests/README.md))
@@ -6579,6 +6581,235 @@ The agent's frontmatter restricts it to the `Bash` tool only, since running the 
 
 ---
 
+## url_certificate.py
+
+Reads the TLS certificate a web server presents for an `https://` URL and reports its fields: subject, issuer, validity dates, the names it covers (Subject Alternative Name), public key, signature algorithm, fingerprints and decoded extensions. It also works out whether this machine trusts the certificate, whether it matches the host, how many days it has left and its validation level (DV / OV / IV / EV). Only the TLS handshake is made: no HTTP request is sent and no page is fetched, so robots.txt doesn't apply. No API key required.
+
+### Requirements
+
+- Python 3.13+ for `--chain` (older versions read only the server's own certificate; see below)
+- `cryptography` (`pip install cryptography`) to parse the certificates
+- `certifi` (optional; installed with `requests`) to add the Mozilla trust store to the system's
+- the repo's own `cli_utils.py` module (no install — run from the repo root so it imports)
+
+### Usage
+
+```bash
+python3 url_certificate.py URL [--timeout SECONDS] [--chain] [--pem] [--json]
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `URL` (positional) | — | `https://` URL whose certificate to read; the host and port (default 443) come from it, and an IPv6 literal in brackets is allowed. An `http://` URL fails with an error suggesting the `https://` form |
+| `--timeout SECONDS` | 10 | Connection timeout in seconds |
+| `--chain` | off | Report every certificate the server sends, not just its own (leaf) certificate |
+| `--pem` | off | Also output each reported certificate in PEM form |
+| `--json` | off | Print machine-readable JSON to stdout instead of a human-readable report — for calling this script as a tool from an agent or another program |
+
+#### Example output
+
+```
+Reading certificate: https://example.com
+
+URL: https://example.com → example.com:443
+TLS: TLSv1.3, TLS_AES_256_GCM_SHA384
+Trusted: yes
+
+Server certificate
+  Subject: CN=example.com
+  Issuer: CN=Cloudflare TLS Issuing ECC CA 3,O=SSL Corporation,C=US
+  Valid: 2026-11-24T23:48:34Z – 2027-02-22T23:53:08Z (68 days left, valid)
+  Hostname match: yes (example.com)
+  Names (SAN): DNS:example.com, DNS:*.example.com
+  Public key: EC 256 bits (secp256r1)
+  Signature algorithm: ecdsa-with-SHA256
+  Serial number: 77:28:85:10:DF:7E:2B:1D:5B:1E:BC:34:9A:11:DB:61
+  SHA-256 fingerprint: 56:98:69:96:43:6E:5E:FD:8E:93:55:47:9C:92:C9:7A:C3:A5:C1:D2:56:99:78:32:39:67:4C:B4:4D:0C:52:20
+  Validation level: DV
+  Extensions:
+    Key usage (critical): digitalSignature
+    Extended key usage: serverAuth
+    Basic constraints (critical): CA false
+    Authority key identifier: 83:03:FD:E7:F6:F5:4A:4D:15:41:F4:ED:22:16:D3:32:0A:3E:CA:66
+    OCSP: http://o.cf-i.ssl.com
+    CA issuers: http://i.cf-i.ssl.com/Cloudflare-TLS-I-E3.cer
+    CRL: http://c.cf-i.ssl.com/ae801ed1c55bb579d79208b0d772acfb8cc3a208.crl
+    Policies: 2.23.140.1.2.1 (DV), 1.3.6.1.4.1.38064.1.3.1.1
+    Signed certificate timestamps: 2
+      log 46:A2:39:67:…:D9:B6:46 at 2026-11-24T23:58:35Z
+      log 1C:9F:68:2C:…:C4:CF:59:9F at 2026-11-24T23:58:35Z
+    Other: 1.3.6.1.4.1.44363.44
+```
+
+A problem is shown in capitals: `Trusted: NO (certificate has expired)`, `(-3 days left, EXPIRED)`, `EXPIRES WITHIN 30 DAYS`, `NOT YET VALID`, `Hostname match: NO (…)`; a self-signed certificate adds `Self-signed: yes`. With `--chain`, each further certificate follows in a shorter form:
+
+```
+Certificate 1 (CA)
+  Subject: CN=Cloudflare TLS Issuing ECC CA 3,O=SSL Corporation,C=US
+  Issuer: CN=SSL.com TLS Transit ECC CA R2,O=SSL Corporation,C=US
+  Valid: 2025-05-29T19:49:45Z – 2035-05-27T19:49:44Z
+  Public key: EC 256 bits (secp256r1)
+  SHA-256 fingerprint: F1:5F:29:AB:…:85:71:80:26
+```
+
+With `--pem`, each certificate's PEM block follows its fields. Notes (e.g. `Note: no SAN; CN not used for hostname matching`) end the report.
+
+#### Tool usage (`--json`)
+
+```bash
+python3 url_certificate.py https://example.com --json
+```
+
+```json
+{
+  "url": "https://example.com",
+  "host": "example.com",
+  "port": 443,
+  "tls_version": "TLSv1.3",
+  "cipher": "TLS_AES_256_GCM_SHA384",
+  "trusted": true,
+  "verification_error": null,
+  "hostname_match": true,
+  "days_remaining": 68,
+  "validity_status": "valid",
+  "self_signed": false,
+  "validation_level": "DV",
+  "certificates": [
+    {
+      "position": 0,
+      "version": "v3",
+      "serial_number": "77:28:85:10:DF:7E:2B:1D:5B:1E:BC:34:9A:11:DB:61",
+      "signature_algorithm": "ecdsa-with-SHA256",
+      "issuer": {
+        "rfc4514": "CN=Cloudflare TLS Issuing ECC CA 3,O=SSL Corporation,C=US",
+        "attributes": [
+          {"attribute": "C", "value": "US"},
+          {"attribute": "O", "value": "SSL Corporation"},
+          {"attribute": "CN", "value": "Cloudflare TLS Issuing ECC CA 3"}
+        ]
+      },
+      "subject": {"rfc4514": "CN=example.com", "attributes": [{"attribute": "CN", "value": "example.com"}]},
+      "not_before": "2026-11-24T23:48:34Z",
+      "not_after": "2027-02-22T23:53:08Z",
+      "public_key": {"algorithm": "EC", "size": 256, "curve": "secp256r1"},
+      "fingerprints": {"sha256": "56:98:69:…:0C:52:20", "sha1": "…"},
+      "extensions": {
+        "subject_alt_names": {"critical": false, "entries": [{"type": "DNS", "value": "example.com"}, {"type": "DNS", "value": "*.example.com"}]},
+        "key_usage": {"critical": true, "usages": ["digitalSignature"]},
+        "extended_key_usage": {"critical": false, "usages": ["serverAuth"]},
+        "basic_constraints": {"critical": true, "ca": false, "path_length": null},
+        "subject_key_identifier": null,
+        "authority_key_identifier": {"critical": false, "value": "83:03:FD:…:3E:CA:66"},
+        "ocsp_urls": {"critical": false, "urls": ["http://o.cf-i.ssl.com"]},
+        "ca_issuers_urls": {"critical": false, "urls": ["http://i.cf-i.ssl.com/Cloudflare-TLS-I-E3.cer"]},
+        "crl_urls": {"critical": false, "urls": ["http://c.cf-i.ssl.com/ae801ed1c55bb579d79208b0d772acfb8cc3a208.crl"]},
+        "policies": {"critical": false, "policies": [{"oid": "2.23.140.1.2.1", "level": "DV"}, {"oid": "1.3.6.1.4.1.38064.1.3.1.1", "level": null}]},
+        "scts": {"critical": false, "count": 2, "entries": [{"log_id": "46:A2:…:B6:46", "timestamp": "2026-11-24T23:58:35Z"}, "…"]},
+        "other": [{"oid": "1.3.6.1.4.1.44363.44", "name": null, "critical": false}]
+      }
+    }
+  ],
+  "notes": []
+}
+```
+
+(Trimmed and reflowed.) `attributes` lists the name's parts in their encoded order, which RFC 4514 strings reverse. `certificates` holds only the server's certificate without `--chain`, and each certificate has a `pem` field only with `--pem`. An extension the certificate doesn't have is `null`; `other` lists the ones this script doesn't decode by OID (with cryptography's name for it, if any) and critical flag. `validity_status` is `valid`, `expiring_soon` (under 30 days), `expired` or `not_yet_valid`; `days_remaining` is negative once expired. `validation_level` is `unknown` when no CA/Browser Forum policy is named. Non-ASCII characters are written as they are, not `\u`-escaped. With `--json`, the leading progress line is suppressed and the result prints as a single JSON object on stdout. On failure, an exit code of `1` is returned and a JSON object (`{"error": "..."}`) is printed to stderr instead of plain text.
+
+### How it works
+
+1. **Validate the URL** — Rejects a URL that doesn't start with `http://` or `https://`, an `http://` URL (it has no certificate; the error suggests the `https://` form), a URL with no host and a bad port, before any connection. The host is lower-cased and an internationalized name turned into its ASCII (punycode) form, as in a certificate's SAN.
+2. **Handshake, verifying** — Connects to the host and port with SNI set to the host and completes a TLS handshake that verifies the certificate and hostname against the system trust store plus, when `certifi` is installed, its Mozilla bundle. The bundle is added because Windows' store holds only the roots it has already fetched (it fetches others when a Windows program first needs them), so on its own it calls many valid chains untrusted.
+3. **Handshake, not verifying** (only if verification fails) — Records the reason (`certificate has expired`, `self-signed certificate`, `Hostname mismatch, …`, `unable to get local issuer certificate`, …) and connects again without verification to read the certificates anyway. A connection failure or any other handshake failure (e.g. no shared protocol) is an error.
+4. **Read the chain** — `SSLSocket.get_unverified_chain()` (Python 3.13+) gives every certificate the server sent; on older Python only the leaf is read, with `getpeercert(binary_form=True)`. The negotiated TLS version and cipher are recorded too.
+5. **Parse** — Each certificate's DER bytes are parsed with `cryptography`. Fingerprints are SHA-256 and SHA-1 of the DER bytes, serial numbers and identifiers colon-separated hex, dates UTC ISO 8601.
+6. **Leaf checks** — Days remaining (whole days until Not After) and the status; hostname match against the SAN only: DNS names for a name, a `*` matching exactly one leftmost label, and IP addresses for an IP. The subject CN is not used, and a certificate with no SAN gets a note saying so. Self-signed means issuer equals subject. The validation level comes from the CA/Browser Forum policy OIDs (`2.23.140.1.2.1` DV, `.2.2` OV, `.2.3` IV, `2.23.140.1.1` EV), the highest one named winning.
+
+### Configuration
+
+These are set as constants near the top of the file — edit them directly to change behavior:
+
+| Constant | Default | Description |
+|---|---|---|
+| `TIMEOUT_SECONDS` | 10 | Default connection timeout, used unless `--timeout` overrides it |
+| `DEFAULT_PORT` | 443 | Port used when the URL names none |
+| `EXPIRY_WARNING_DAYS` | 30 | Days remaining below which the status is `expiring_soon` |
+| `VALIDATION_LEVELS` | CA/Browser Forum OIDs | Policy OID → `DV` / `OV` / `IV` / `EV` |
+
+### API reference
+
+- `parse_target(url)` — `(host, port)` from an `https://` URL (IPv6 without brackets); raises `ValueError` for `http://`, no host or a bad port.
+- `connect_host(host)` — The host lower-cased, without a trailing dot, and in punycode for an internationalized name; an IP is kept as is. `host_port(host, port)` formats `host:port` with an IPv6 address in brackets.
+- `trust_context()` — `ssl.create_default_context()` plus `certifi`'s bundle when it is installed.
+- `handshake(host, port, timeout, verify)` — One TLS handshake; returns `{tls_version, cipher, chain, chain_complete}` with `chain` the DER bytes, leaf first. With `verify`, a verification failure raises `ssl.SSLCertVerificationError`; other failures propagate as `OSError` / `ssl.SSLError`.
+- `read_certificates(host, port, timeout=TIMEOUT_SECONDS)` — Verifying handshake, then an unverified one if verification fails; adds `trusted` and `verification_error`. Raises `CertificateFetchError` (with a plain message from `connection_error()`) for a connection or non-verification handshake failure.
+- `describe_certificate(der, position, include_pem=False)` — Every reported field of one certificate (`extension_fields()` decodes the extensions, `name_fields()` the issuer and subject, `public_key_fields()` the key); returns `(fields, problem)` where `problem` notes extensions that couldn't be parsed. Raises `ValueError` for bytes that aren't a certificate.
+- `validity(not_before, not_after, now)` — `(days_remaining, status)`.
+- `hostname_match(host, san_entries)` / `dns_matches(host, pattern)` — SAN matching as described above.
+- `validation_level(policies)` — `DV` / `OV` / `IV` / `EV` or `unknown`.
+- `certificate_report(url, timeout=TIMEOUT_SECONDS, chain=False, pem=False, now=None)` — The whole lookup; returns the JSON object above. Raises `ValueError` or `CertificateFetchError`.
+- `format_result(result)` — Renders that object as the human-readable report.
+- `parse_args(argv=None)` / `main(argv=None)` — CLI parsing and entry point.
+
+### Error handling
+
+- A URL that doesn't start with `http://` or `https://`, an `http://` URL, a URL with no host or a bad port, or a missing `cryptography` package exits with status code 1 before any connection.
+- A DNS failure, timeout, refused or reset connection, or a TLS handshake that fails for a reason other than verification (e.g. `UNSUPPORTED_PROTOCOL`) exits with status code 1 — plain text on stderr normally, or `{"error": "..."}` on stderr with `--json`. So does a server that sends no certificate or one that can't be parsed.
+- A certificate that fails verification (expired, self-signed, wrong host, unknown issuer) is **not** an error: the script exits 0 with `trusted: false` and the reason in `verification_error`.
+- A bad `--timeout` (`0`, negative, not an integer) is rejected by argparse before any connection, exiting with status code 2.
+
+### Notes / limitations
+
+- "Trusted" is this machine's verdict, from its trust store (plus `certifi`'s); a browser or another device can decide differently, e.g. by fetching a missing intermediate itself (AIA chasing), which Python doesn't do.
+- Revocation isn't checked: no OCSP or CRL request is made, and no Certificate Transparency log is looked up. The OCSP / CRL URLs and the embedded timestamps are reported for the user to follow.
+- `--chain` reports the certificates the server *sent*, in its order. That may not be the path a client builds: a server may leave out the root, include extra certificates, or send them out of order.
+- Before Python 3.13, `--chain` reports only the server's certificate, with a note saying the chain needs Python 3.13.
+- Reads what the server presents on the given host and port only; a different port, a different IP for the same name, or a client without SNI support can get a different certificate.
+
+---
+
+## Claude Code agent: `url-certificate`
+
+A [Claude Code](https://claude.com/claude-code) subagent definition at `.claude/agents/url-certificate.md`. It calls no API itself — it shells out to [`url_certificate.py`](#url_certificatepy) via the `Bash` tool and reports the result conversationally.
+
+### Purpose
+
+Lets Claude Code answer questions like "when does the certificate for example.com expire?", "who issued github.com's SSL certificate?", "why is my browser saying this site's certificate isn't trusted?", "show me the certificate chain for example.org" or "get me the PEM of this site's certificate", by reading the certificate the server presents instead of guessing.
+
+### How it's invoked
+
+- **Automatically** — Claude Code selects this subagent on its own when the user asks about a site's HTTPS / TLS / SSL certificate, its expiry, issuer, names, fingerprint or chain, based on the `description` field in its frontmatter.
+- **Explicitly** — via the `Agent` tool with `subagent_type: "url-certificate"`.
+
+Subagent definitions are loaded when a Claude Code session starts, so a newly added or edited agent file only takes effect in sessions started afterward — not the session it was created in.
+
+### What it does
+
+1. Adds `https://` to a bare host name, replaces `http://` with `https://` (saying so), and keeps any port the user gave.
+2. Runs `python3 url_certificate.py "URL" --json` once per URL, adding `--chain` when the user asks about the chain, intermediates, the root or why a certificate isn't trusted, and `--pem` only when the user wants the certificate itself.
+3. Answers what the user asked first (just the expiry, the issuer, the names), otherwise reports the subject, issuer, validity and days left, SAN names, hostname match, trust, key, signature algorithm, validation level and SHA-256 fingerprint; further detail (serial, key usages, OCSP / CRL URLs, policies, CT timestamps) only when asked. With the chain, one line per certificate from server to root.
+4. Puts problems at the top: expired or not yet valid, expiring within 30 days, hostname mismatch, self-signed, not trusted (with the reason), an RSA key under 2048 bits, a SHA-1 signature on anything but a self-signed root.
+5. For several URLs, gives a table (URL, issuer, expiry, days left, trusted) plus any that failed and why.
+6. Reports a connection or handshake failure differently from a certificate that was read but isn't trusted, retrying at most once and only for a transient network error.
+
+### Configuration
+
+The agent's frontmatter restricts it to the `Bash` tool only, since running the script and reading its stdout is all it needs. `model: haiku` runs it on Haiku, as the job is one script run per URL and its result reported.
+
+| Field | Value |
+|---|---|
+| `tools` | `Bash` |
+| Underlying script | [`url_certificate.py`](#url_certificatepy) |
+
+### Notes / limitations
+
+- Requires `url_certificate.py` (and its `cryptography` dependency) to be present and runnable from the repo root.
+- "Trusted" means trusted by the trust store of the machine the script ran on; the agent says a different browser or device may decide differently.
+- Asked whether a certificate is revoked or a site "safe", it says revocation wasn't checked (only the OCSP / CRL URLs are reported) and that a valid certificate proves only who controls the domain, not that the site is trustworthy.
+- Being a prompt rather than code, the agent isn't covered by the offline test suite, and it has no `test-runs.md` yet.
+- Inherits all the limitations of [`url_certificate.py`](#url_certificatepy) itself.
+
+---
+
 # Development
 
 ---
@@ -6614,7 +6845,7 @@ Small helpers shared by the command-line scripts: UTF-8 output, uniform error ex
 - `http_error_detail(response)` — The provider's own reason for a failed request: a JSON body's `error` / `message` / `detail` (a string, a `{code, detail, message}` object as Brave sends, or a list of validation errors), else a short non-HTML text body, else `None`.
 - `raise_for_status(response)` — `response.raise_for_status()`, but when `http_error_detail()` finds a reason, the same exception type is raised as `HTTP <status>: <reason>` instead of requests' bare `422 Client Error: … for url: …`. Used by the keyed `web_search_*.py` scripts.
 - `require_env(name, script, as_json=False)` — Returns environment variable `name`, or calls `die()` (status code 1) with `"<name> environment variable must be set. See the module docstring in <script> for how to obtain one."` if it is unset or empty. Used by the six `web_search_*.py` scripts that need an API key, each calling `load_dotenv()` first so a `.env` value counts.
-- `validate_url_scheme(url, as_json=False)` — Calls `die()` (status code 1) unless `url` starts with `http://` or `https://`. Shared by the four `url_*.py` scripts (`url_content.py`, `url_availability.py`, `url_links.py`, `url_metadata.py`), which all take a URL positional and reject a bare domain/path before making any request.
+- `validate_url_scheme(url, as_json=False)` — Calls `die()` (status code 1) unless `url` starts with `http://` or `https://`. Shared by the `url_*.py` scripts (`url_content.py`, `url_availability.py`, `url_links.py`, `url_metadata.py`, `url_feed.py`, `url_broken_links.py`, `url_certificate.py`), which all take a URL positional and reject a bare domain/path before making any request.
 - `response_text(response)` — A `requests` response's body as text, decoded correctly. When the `Content-Type` header names no charset, `requests` falls back to ISO-8859-1 for `text/*`, which garbles UTF-8 pages ("—" comes out as "â€”"). In that case this uses the encoding `requests` detects from the bytes; a charset the server names is left alone. Used by `url_content.py`, `url_links.py` and `url_metadata.py` (not `url_availability.py`, which never reads the body).
 - `positive_int(value)` — An argparse `type` callable for an integer that must be `1` or greater; raises `argparse.ArgumentTypeError` on a non-integer or a value `< 1`. Wired to `--last` (the four price scripts), `--years` (`stock_intrinsic_value.py`), `--timeout` / `--max-chars` (the `url_*.py` scripts), the result-count flags of all seven `web_search_*.py` scripts, `--limit` (`hottest_tech_discussions.py`, `market_top_volume.py` and `osv_vulnerabilities.py`), and `--stock-limit` / `--discussion-limit` (`stock_tech_buzz_agent.py`), so a bad value is rejected at parse time (exit code 2) rather than after the request.
 - `non_negative_int(value)` — Like `positive_int`, but `0` is allowed; for options where 0 means "none" or "no limit": `--replies` / `--max-chars` (`hn_thread.py`) and `hn_search.py`'s `--max-chars` and `--min-points`.
