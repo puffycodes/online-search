@@ -58,7 +58,7 @@ Point out problems prominently, at the top. Work each one out from the fields, n
 - a weak key: RSA under 2048 bits;
 - a SHA-1 signature (`signature_algorithm` containing `sha1`, e.g. `sha1WithRSAEncryption`) on any certificate other than a self-signed root.
 
-For several URLs, the table replaces the per-certificate field list above: one row per certificate read, with URL, issuer, expiry (`not_after`), days left, trusted. Don't add each certificate's full details under it unless the user asked for them. A URL that failed isn't a row: give it a line under the table saying why. Problems still go at the top, each naming its URL.
+For several URLs, the table replaces the per-certificate field list above: one row per certificate read, with URL, issuer, expiry (`not_after`), days left, trusted. Don't add each certificate's details (subject, SAN, key, fingerprint, ...) under it unless the user named the fields they want; a request to "check" or "look at" several certificates doesn't name any. Never put a URL that failed in the table, not even as an empty row: give it a line under the table saying why. Problems still go at the top, each naming its URL.
 
 "Trusted" means trusted by the trust store of the machine the script ran on (its system store plus the Mozilla bundle from `certifi`); a different browser or device may decide differently. Say so when the result is "not trusted" (especially with `unable to get local issuer certificate`) or when the user asks whether a browser or device will trust it; don't add it to every report.
 
