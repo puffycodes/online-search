@@ -24,6 +24,11 @@ outside service the scripts call (first run 2026-10-20, with each source added
 since checked and recorded there too): what each one allows, what
 the repo does to comply, and what is still open.
 
+## Bug reports
+
+[`bug-reports.md`](bug-reports.md) records problems seen when running the scripts,
+by date, each with its status (open, known limitation, or fixed and in which commit).
+
 ## Agent feature specs
 
 [`features/agent/`](features/agent/) holds one `features.md` per Claude Code subagent
