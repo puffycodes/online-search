@@ -399,3 +399,28 @@ class TestMain:
             osv.main(["jinja2"])
         assert exc.value.code == 2
         assert calls == []
+
+
+class TestFixedVersionsEcosystems:
+    def test_same_name_in_another_ecosystem_ignored(self):
+        # A package called "jinja2" on npm says nothing about PyPI's jinja2.
+        records = [_record("NPM-1", ecosystem="npm", fixed=("9.9.9",)),
+                   _record("PYPI-1", fixed=("2.11.3",))]
+        assert osv.fixed_versions(records, "jinja2", "PyPI") == ["2.11.3"]
+
+    def test_ecosystem_match_ignores_case(self):
+        record = _record("X", ecosystem="pypi", fixed=("1.0",))
+        assert osv.fixed_versions([record], "jinja2", "PyPI") == ["1.0"]
+
+    def test_record_affecting_several_packages(self):
+        record = _record("X", fixed=("2.0",))
+        record["affected"].insert(0, {"package": {"name": "jinja2", "ecosystem": "Debian:12"},
+                                      "ranges": [{"type": "ECOSYSTEM",
+                                                  "events": [{"fixed": "2.0-deb1"}]}]})
+        assert osv.fixed_versions([record], "jinja2", "PyPI") == ["2.0"]
+        assert osv.fixed_versions([record], "jinja2", "Debian") == ["2.0-deb1"]
+
+    def test_missing_package_ecosystem_skipped(self):
+        record = _record("X")
+        record["affected"][0]["package"] = {"name": "jinja2"}
+        assert osv.fixed_versions([record], "jinja2", "PyPI") == []

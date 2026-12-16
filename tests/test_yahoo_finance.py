@@ -1286,3 +1286,49 @@ class TestDailyHistory:
         monkeypatch.setattr(yf, "fetch_history", boom)
         with pytest.raises(requests.RequestException, match="delisted"):
             yf.daily_history("ZZZ", yf.build_params(range_="1mo"))
+
+
+class _FailingSession(FakeSession):
+    """A FakeSession whose quoteSummary requests raise the queued errors."""
+
+    def __init__(self, errors, **kwargs):
+        super().__init__(**kwargs)
+        self._errors = list(errors)
+
+    def get(self, url, **kwargs):
+        if "quoteSummary" in url and self._errors:
+            self.get_calls.append((url, kwargs))
+            raise self._errors.pop(0)
+        return super().get(url, **kwargs)
+
+
+class TestFetchQuoteSummaryNetworkErrors:
+    def _session(self, errors, then=()):
+        return _FailingSession(errors, get_responses=[FakeResponse(text="cookie"),
+                                                      FakeResponse(text="crumb123"), *then])
+
+    def test_network_error_falls_through_to_the_next_attempt(self, monkeypatch):
+        ok = FakeResponse(json_data={"quoteSummary": {"result": [{"ok": 1}]}})
+        session = self._session([requests.ConnectionError("reset by peer")], then=[ok])
+        monkeypatch.setattr(yf.requests, "Session", lambda: session)
+        assert yf.fetch_quote_summary("AAA", ["price"]) == {"ok": 1}
+        assert [url for url, _ in session.get_calls[2:]] == [
+            yf.QUOTE_SUMMARY_HOSTS[0].format(symbol="AAA"),
+            yf.QUOTE_SUMMARY_HOSTS[1].format(symbol="AAA")]
+
+    def test_every_attempt_failing_raises_the_last_network_error(self, monkeypatch):
+        errors = [requests.Timeout(f"timeout {n}") for n in range(4)]
+        session = self._session(errors)
+        monkeypatch.setattr(yf.requests, "Session", lambda: session)
+        with pytest.raises(requests.RequestException, match="^timeout 3$"):
+            yf.fetch_quote_summary("AAA", ["price"])
+        assert len(session.get_calls) == 6  # cookie, crumb, 2 hosts x (with, without crumb)
+
+
+class TestScreenerSession:
+    def test_a_session_with_the_shared_headers(self, monkeypatch):
+        session = FakeSession()
+        monkeypatch.setattr(yf.requests, "Session", lambda: session)
+        assert yf._screener_session() is session
+        assert session.headers == yf.HEADERS
+        assert session.get_calls == []  # no cookie or crumb fetched up front
