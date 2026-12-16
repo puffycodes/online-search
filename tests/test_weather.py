@@ -255,3 +255,26 @@ class TestMain:
         assert "Weather for X" in out
         assert "Clear sky" in out
         assert out.rstrip().endswith(weather.ATTRIBUTION)
+
+
+class TestFetchCurrentWeather:
+    def test_request(self, monkeypatch):
+        calls = []
+        current = {"temperature": 12.3, "weathercode": 3}
+        monkeypatch.setattr(weather, "fetch_json",
+                            lambda url, params: calls.append((url, params)) or {"current_weather": current})
+        assert weather.fetch_current_weather(51.5, -0.12, unit="fahrenheit") == current
+        assert calls == [(weather.FORECAST_URL, {"latitude": 51.5, "longitude": -0.12,
+                                                 "current_weather": "true",
+                                                 "temperature_unit": "fahrenheit"})]
+
+    def test_celsius_by_default(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(weather, "fetch_json", lambda url, params: calls.append(params) or {})
+        weather.fetch_current_weather(0, 0)
+        assert calls[0]["temperature_unit"] == "celsius"
+
+    @pytest.mark.parametrize("data", [{}, {"current_weather": None}])
+    def test_no_current_block_is_empty(self, monkeypatch, data):
+        monkeypatch.setattr(weather, "fetch_json", lambda url, params: data)
+        assert weather.fetch_current_weather(0, 0) == {}

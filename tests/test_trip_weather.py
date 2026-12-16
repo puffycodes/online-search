@@ -1,6 +1,7 @@
 """Tests for trip_weather: date helpers, forecast / typical / air-quality
 merging, the summary, the report, argument checks and main()."""
 
+import argparse
 import datetime as dt
 import json
 
@@ -212,3 +213,30 @@ class TestMain:
         with pytest.raises(SystemExit) as exc:
             tw.main(["Paris", "--start", "2026-10-22"])
         assert exc.value.code == 1 and "start_date" in capsys.readouterr().err
+
+
+class TestArgumentTypes:
+    def test_today_utc_is_the_utc_date(self):
+        before = dt.datetime.now(dt.timezone.utc).date()
+        today = tw.today_utc()
+        assert isinstance(today, dt.date) and not isinstance(today, dt.datetime)
+        assert before <= today <= dt.datetime.now(dt.timezone.utc).date()
+
+    @pytest.mark.parametrize("value, message", [
+        ("five", "expected an integer, got 'five'"),
+        ("0", f"must be between 1 and {tw.MAX_YEARS}, got 0"),
+        ("21", f"must be between 1 and {tw.MAX_YEARS}, got 21"),
+    ])
+    def test_years_rejected(self, value, message):
+        with pytest.raises(argparse.ArgumentTypeError, match=message):
+            tw._years(value)
+
+    @pytest.mark.parametrize("value", ["1", "20"])
+    def test_years_bounds_accepted(self, value):
+        assert tw._years(value) == int(value)
+
+    def test_years_message_reaches_stderr(self, capsys):
+        with pytest.raises(SystemExit) as exc:
+            tw.parse_args(["Paris", "--start", "2026-10-25", "--years", "five"], today=TODAY)
+        assert exc.value.code == 2
+        assert "expected an integer, got 'five'" in capsys.readouterr().err

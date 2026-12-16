@@ -288,3 +288,40 @@ class TestMain:
         with pytest.raises(SystemExit) as exc:
             siv.main(["AAA", "--years", "0"])
         assert exc.value.code == 2
+
+
+class TestEstimateFallbacks:
+    def test_unbracketable_price_blanks_only_the_reverse_dcf(self):
+        # A price beyond what even 2,000%/yr growth justifies: the solver gives up.
+        _, _, est, _ = _run(_view(price=1e30))
+        assert est["reverse_dcf_implied_growth"] is None
+        assert est["dcf_two_stage"] is not None
+
+    @pytest.mark.parametrize("changes", [{"ebitda": None}, {"ebitda": -1e9},
+                                         {"ev_to_ebitda": None}, {"shares_outstanding": None,
+                                                                  "market_cap": None}])
+    def test_no_ev_ebitda_estimate(self, changes):
+        _, _, est, used = _run(_view(**changes))
+        assert est["ev_ebitda_multiple"] is None
+
+    def test_no_ps_estimate_without_a_multiple(self):
+        _, _, est, used = _run(_view(price_to_sales=None))
+        assert est["ps_multiple"] is None
+        assert used["ps"] is None and used["ps_source"] == "current P/S"
+
+    def test_no_ps_estimate_without_revenue(self):
+        _, _, est, _ = _run(_view(revenue=None), "--ps", "3")
+        assert est["ps_multiple"] is None
+
+    def test_no_reported_ev_check_without_enterprise_value(self):
+        _, _, est, _ = _run(_view(enterprise_value=None))
+        assert est["ev_reported_to_equity"] is None
+
+
+class TestFormatters:
+    @pytest.mark.parametrize("value, text", [
+        (None, "-"), (0, "0.00"), (999.5, "999.50"), (-12.345, "-12.35"),
+        (1500, "1.50K"), (2.5e6, "2.50M"), (-3e9, "-3.00B"), (1.25e12, "1.25T"),
+    ])
+    def test_fmt_big(self, value, text):
+        assert siv._fmt_big(value) == text

@@ -283,3 +283,40 @@ class TestMain:
         with pytest.raises(SystemExit) as exc:
             uf.main(["example.org/feed", "--json"])
         assert exc.value.code == 1
+
+
+class TestFeedEdgeCases:
+    def test_atom_without_an_alternate_link(self):
+        body = b"""<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Links only to itself</title>
+  <link rel="self" href="https://example.org/feed.atom"/>
+  <link rel="alternate"/>
+  <entry><title>One</title><updated>2026-10-20T10:00:00Z</updated>
+    <link rel="replies" href="https://example.org/1#comments"/></entry>
+</feed>"""
+        feed = uf.parse_feed(body)
+        assert feed["format"] == "atom" and feed["site_url"] is None
+        assert feed["items"][0]["title"] == "One" and feed["items"][0]["link"] is None
+
+    def test_rss_without_a_channel(self):
+        with pytest.raises(uf.NotAFeed, match="an <rss> document without a <channel>"):
+            uf.parse_feed(b'<?xml version="1.0"?><rss version="2.0"></rss>')
+
+    def test_undated_items_left_out_by_since_are_counted(self, web, capsys):
+        uf.main(["https://blog.example.com/", "--since", "2026-10-01"])
+        out = capsys.readouterr().out
+        assert "(1 undated item(s) left out by --since)" in out
+        assert "Undated note" not in out
+
+    @pytest.mark.parametrize("name, shown", [("defusedxml", "defusedxml"), (None, "a dependency")])
+    def test_missing_dependency_exits_1(self, monkeypatch, capsys, name, shown):
+        def no_module(*args, **kwargs):
+            raise ImportError("missing", name=name)
+
+        monkeypatch.setattr(uf, "read_feed", no_module)
+        with pytest.raises(SystemExit) as exc:
+            uf.main(["https://example.org/releases.atom", "--json"])
+        assert exc.value.code == 1
+        assert json.loads(capsys.readouterr().err) == {
+            "error": f"{shown} is required (pip install defusedxml beautifulsoup4)"}
