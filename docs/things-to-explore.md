@@ -520,7 +520,15 @@ All Open-Meteo endpoints are free and keyless. They can reuse `weather.geocode()
   caching and server headers, as a small `url_*` sibling.
 - [ ] **Wayback history**: list a page's archived snapshots over time from the
   Wayback Machine's CDX API, extending what `url_availability.py --wayback` does.
-- [ ] **SSL certificate expiry and DNS lookup**: standard library only (`ssl`, `socket`).
+- [x] **SSL certificate check**: done on 2026-12-16 as `url_certificate.py` and the
+  `url-certificate` agent (issuer, expiry, SAN names, trust, hostname match, key and
+  signature, chain with `--chain`, PEM with `--pem`), with targeted runs in
+  `docs/features/agent/url-certificate/test-runs.md`. It uses `cryptography` to parse
+  certificates rather than the standard library alone.
+- [ ] **DNS lookup**: a host's A / AAAA / MX / TXT / NS records, as a small `url_*`
+  sibling. The standard library's `socket` only resolves addresses; other record
+  types need a resolver library or a DNS-over-HTTPS service, whose terms would need
+  the usual source check.
 - [ ] **robots.txt and sitemap listing**.
 
 ## Repo and tooling
