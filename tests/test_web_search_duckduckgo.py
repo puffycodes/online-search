@@ -1,6 +1,10 @@
-"""Tests for web_search_duckduckgo: fetch via DDGS, result flattening, and main()."""
+"""Tests for web_search_duckduckgo: the ddgs / duckduckgo_search / neither import
+paths and the backend each pins, fetch via DDGS, result flattening, and main()."""
 
+import importlib
 import json
+import sys
+import types
 
 import pytest
 
@@ -138,3 +142,91 @@ class TestMain:
         assert "Searching for: python" in out
         assert "1. A" in out
         assert "u" in out
+
+
+@pytest.fixture
+def reimport(monkeypatch):
+    """Reload web_search_duckduckgo with some packages made unimportable or faked;
+    reload it again afterwards so later tests see the real ddgs import."""
+
+    def load(**modules):
+        for name, module in modules.items():
+            monkeypatch.setitem(sys.modules, name, module)  # None = ImportError
+        return importlib.reload(wsd)
+
+    yield load
+    monkeypatch.undo()
+    importlib.reload(wsd)
+
+
+def fake_duckduckgo_search():
+    """Stand-ins for the old duckduckgo_search package and its exceptions module."""
+    class DuckDuckGoSearchException(Exception):
+        pass
+
+    package = types.ModuleType("duckduckgo_search")
+    package.DDGS = type("DDGS", (), {})
+    exceptions = types.ModuleType("duckduckgo_search.exceptions")
+    exceptions.DuckDuckGoSearchException = DuckDuckGoSearchException
+    package.exceptions = exceptions
+    return package, exceptions
+
+
+class TestImportPaths:
+    def test_ddgs_pins_its_duckduckgo_backend(self):
+        ddgs = pytest.importorskip("ddgs")
+        from ddgs.exceptions import DDGSException
+        assert wsd.DDGS is ddgs.DDGS
+        assert wsd.DDGSException is DDGSException
+        assert wsd.BACKEND == "duckduckgo"
+
+    def test_falls_back_to_duckduckgo_search_with_html_backend(self, reimport):
+        package, exceptions = fake_duckduckgo_search()
+        mod = reimport(**{"ddgs": None, "ddgs.exceptions": None,
+                          "duckduckgo_search": package,
+                          "duckduckgo_search.exceptions": exceptions})
+        assert mod.DDGS is package.DDGS
+        assert mod.DDGSException is exceptions.DuckDuckGoSearchException
+        # The old package's name for DuckDuckGo's own HTML endpoint.
+        assert mod.BACKEND == "html"
+
+    def test_neither_package_leaves_ddgs_unset_and_main_explains(self, reimport, capsys):
+        mod = reimport(**{"ddgs": None, "ddgs.exceptions": None,
+                          "duckduckgo_search": None, "duckduckgo_search.exceptions": None})
+        assert mod.DDGS is None and mod.BACKEND is None
+        assert mod.DDGSException is Exception
+        with pytest.raises(SystemExit) as exc:
+            mod.main(["python"])
+        assert exc.value.code == 1
+        assert capsys.readouterr().err.strip() == (
+            "Error: The 'ddgs' package is required. Install it with: pip install ddgs")
+
+    def test_reload_restores_real_import(self):
+        # Runs after the tests above: the fixture's teardown reloaded the real ddgs.
+        pytest.importorskip("ddgs")
+        assert wsd.BACKEND == "duckduckgo"
+
+
+class TestSearchErrors:
+    @pytest.mark.parametrize("name", ["RatelimitException", "TimeoutException"])
+    def test_ddgs_subclasses_exit_1_in_text_mode(self, monkeypatch, capsys, name):
+        exceptions = pytest.importorskip("ddgs.exceptions")
+        error = getattr(exceptions, name)
+
+        def boom(query, limit):
+            raise error("https://html.duckduckgo.com/html 202 Ratelimit")
+
+        monkeypatch.setattr(wsd, "fetch_results", boom)
+        with pytest.raises(SystemExit) as exc:
+            wsd.main(["python"])
+        assert exc.value.code == 1
+        captured = capsys.readouterr()
+        assert "Searching for: python" in captured.out
+        assert captured.err.strip() == "Error: https://html.duckduckgo.com/html 202 Ratelimit"
+
+    def test_limit_passed_through_to_ddgs(self, monkeypatch, capsys):
+        fake = FakeDDGS(results=[{"title": "A", "href": "u", "body": "d"}])
+        monkeypatch.setattr(wsd, "DDGS", fake)
+        wsd.main(["python", "--limit", "3", "--json"])
+        assert fake.calls == [("python", 3, wsd.BACKEND)]
+        assert json.loads(capsys.readouterr().out)[0]["rank"] == 1
