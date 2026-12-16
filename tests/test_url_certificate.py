@@ -1,23 +1,26 @@
 """Tests for url_certificate: URL parsing, certificate fields, leaf checks, the
 verify-then-fallback handshake, the report and main().
 
-Certificates are generated with `cryptography`; the one handshake test runs a
-TLS server on 127.0.0.1, so nothing leaves the machine.
+Certificates are generated with `cryptography`; the one real handshake test runs
+a TLS server on 127.0.0.1, so nothing leaves the machine. Other handshake paths
+use fake socket / context objects.
 """
 
 import hashlib
+import importlib
 import ipaddress
 import json
 import socket
 import ssl
 import struct
+import sys
 import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID, ObjectIdentifier
 
 import url_certificate as uc
@@ -619,3 +622,300 @@ class TestLocalHandshake:
             port = probe.getsockname()[1]
         with pytest.raises(uc.CertificateFetchError, match=f"127.0.0.1:{port}"):
             uc.certificate_report(f"https://127.0.0.1:{port}/", timeout=2)
+
+
+# --- Edge cases: handshake internals, rarer certificate contents, fallbacks ----
+
+
+class FakeTLS:
+    """Duck-type of ssl.SSLSocket after a handshake."""
+
+    def __init__(self, chain=None, leaf=b"leaf", cipher=("TLS_AES_128_GCM_SHA256", "TLSv1.3", 128),
+                 has_chain_api=True):
+        self._chain, self._leaf, self._cipher = chain, leaf, cipher
+        if has_chain_api:
+            self.get_unverified_chain = lambda: self._chain
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cipher(self):
+        return self._cipher
+
+    def version(self):
+        return "TLSv1.3"
+
+    def getpeercert(self, binary_form=False):
+        assert binary_form
+        return self._leaf
+
+
+class FakeContext:
+    def __init__(self, tls):
+        self.tls, self.wrapped = tls, []
+        self.check_hostname, self.verify_mode = True, ssl.CERT_REQUIRED
+
+    def wrap_socket(self, sock, server_hostname):
+        self.wrapped.append((sock, server_hostname))
+        return self.tls
+
+
+class FakeSocket:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+@pytest.fixture
+def wire_handshake(monkeypatch):
+    """Route handshake() through fake socket / context objects; returns the record."""
+
+    def wire(tls):
+        seen = {"context": FakeContext(tls)}
+
+        def connect(address, timeout):
+            seen["connect"] = (address, timeout)
+            return FakeSocket()
+
+        monkeypatch.setattr(uc.socket, "create_connection", connect)
+        monkeypatch.setattr(uc, "trust_context", lambda: seen.setdefault("verified", True) and seen["context"])
+        monkeypatch.setattr(uc.ssl, "create_default_context", lambda: seen["context"])
+        return seen
+
+    return wire
+
+
+class TestHandshake:
+    def test_whole_chain_with_sni_and_timeout(self, wire_handshake):
+        seen = wire_handshake(FakeTLS(chain=[bytearray(b"leaf"), b"ca"]))
+        result = uc.handshake("example.com", 8443, 7, verify=True)
+        assert result == {"tls_version": "TLSv1.3", "cipher": "TLS_AES_128_GCM_SHA256",
+                          "chain": [b"leaf", b"ca"], "chain_complete": True}
+        assert seen["connect"] == (("example.com", 8443), 7)
+        assert seen["context"].wrapped[0][1] == "example.com"
+        assert seen.get("verified") is True
+
+    def test_before_python_313_reads_only_the_leaf(self, wire_handshake):
+        wire_handshake(FakeTLS(has_chain_api=False, leaf=b"leaf-der"))
+        result = uc.handshake("example.com", 443, 10, verify=True)
+        assert result["chain"] == [b"leaf-der"] and result["chain_complete"] is False
+
+    @pytest.mark.parametrize("empty", [None, []])
+    def test_empty_chain_falls_back_to_the_leaf(self, wire_handshake, empty):
+        wire_handshake(FakeTLS(chain=empty, leaf=b"leaf-der"))
+        result = uc.handshake("example.com", 443, 10, verify=True)
+        assert result["chain"] == [b"leaf-der"] and result["chain_complete"] is True
+
+    def test_no_certificate_at_all(self, wire_handshake):
+        wire_handshake(FakeTLS(chain=[], leaf=None))
+        assert uc.handshake("example.com", 443, 10, verify=True)["chain"] == []
+
+    def test_unverified_turns_checks_off(self, wire_handshake):
+        seen = wire_handshake(FakeTLS(chain=[b"leaf"], cipher=None))
+        result = uc.handshake("example.com", 443, 10, verify=False)
+        assert "verified" not in seen  # trust_context() not used
+        assert seen["context"].check_hostname is False
+        assert seen["context"].verify_mode == ssl.CERT_NONE
+        assert result["cipher"] is None
+
+
+class TestReadCertificatesSecondHandshake:
+    def test_unverified_retry_failing_is_an_error(self, monkeypatch):
+        def fake(host, port, timeout, verify):
+            if verify:
+                raise ssl.SSLCertVerificationError("self-signed certificate")
+            raise ConnectionResetError(10054, "reset by peer")
+
+        monkeypatch.setattr(uc, "handshake", fake)
+        with pytest.raises(uc.CertificateFetchError,
+                           match="could not connect to example.com:443: reset by peer"):
+            uc.read_certificates("example.com", 443)
+
+    def test_reason_falls_back_to_the_message(self):
+        assert uc.verification_reason(ValueError("plain")) == "plain"
+
+
+class TestConnectHostEdge:
+    def test_name_idna_cannot_encode_is_kept(self):
+        # A label over 63 characters can't be IDNA-encoded; the name is used as is.
+        name = "A" * 64 + ".Example.com."
+        assert uc.connect_host(name) == "a" * 64 + ".example.com"
+
+
+class TestHostnameMatchEdge:
+    def test_malformed_ip_entry_skipped(self):
+        entries = [{"type": "IP", "value": "not-an-ip"}, {"type": "IP", "value": "10.0.0.1"}]
+        assert uc.hostname_match("10.0.0.1", entries) is True
+        assert uc.hostname_match("10.0.0.1", entries[:1]) is False
+
+
+class TestRarerCertificateContents:
+    def test_ed448_key(self):
+        der, _ = make_cert(key=ed448.Ed448PrivateKey.generate(),
+                           issuer_key=ec.generate_private_key(ec.SECP256R1()))
+        fields, _ = uc.describe_certificate(der, 0)
+        assert fields["public_key"] == {"algorithm": "Ed448", "size": 456, "curve": None}
+
+    def test_dsa_key(self):
+        der, _ = make_cert(key=dsa.generate_private_key(2048),
+                           issuer_key=ec.generate_private_key(ec.SECP256R1()))
+        fields, _ = uc.describe_certificate(der, 0)
+        assert fields["public_key"] == {"algorithm": "DSA", "size": 2048, "curve": None}
+
+    def test_key_that_cannot_be_loaded(self):
+        class Cert:
+            public_key_algorithm_oid = ObjectIdentifier("1.2.840.10045.2.1")
+
+            def public_key(self):
+                raise ValueError("unsupported key")
+
+        # Named from its OID, as cryptography names it.
+        assert uc.public_key_fields(Cert()) == {"algorithm": "id-ecPublicKey", "size": None, "curve": None}
+
+    def test_unknown_key_type(self):
+        class OddKey:
+            key_size = 777
+
+        class Cert:
+            def public_key(self):
+                return OddKey()
+
+        assert uc.public_key_fields(Cert()) == {"algorithm": "OddKey", "size": 777, "curve": None}
+
+    @pytest.mark.parametrize("entry, expected", [
+        (x509.RFC822Name("ops@example.com"), {"type": "email", "value": "ops@example.com"}),
+        (x509.UniformResourceIdentifier("https://example.com/"), {"type": "URI", "value": "https://example.com/"}),
+        (x509.DirectoryName(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Dir")])),
+         {"type": "DirName", "value": "CN=Dir"}),
+        (x509.RegisteredID(ObjectIdentifier("1.2.3.4")), {"type": "RID", "value": "1.2.3.4"}),
+        (x509.OtherName(ObjectIdentifier("1.3.6.1.4.1.311.20.2.3"), b"\x05\x00"),
+         {"type": "otherName", "value": "1.3.6.1.4.1.311.20.2.3"}),
+    ])
+    def test_general_name_types(self, entry, expected):
+        assert uc.general_name(entry) == expected
+
+    def test_general_name_unknown_type(self):
+        class Strange:
+            value = "whatever"
+
+        assert uc.general_name(Strange()) == {"type": "Strange", "value": "whatever"}
+
+    @pytest.mark.parametrize("encipher, decipher, extra", [
+        (True, False, ["encipherOnly"]), (False, True, ["decipherOnly"]), (False, False, []),
+    ])
+    def test_key_agreement_usages(self, encipher, decipher, extra):
+        usage = x509.KeyUsage(
+            digital_signature=False, content_commitment=False, key_encipherment=False,
+            data_encipherment=False, key_agreement=True, key_cert_sign=False, crl_sign=False,
+            encipher_only=encipher, decipher_only=decipher,
+        )
+        assert uc.key_usages(usage) == ["keyAgreement"] + extra
+
+    def test_name_attribute_without_short_name(self):
+        name = x509.Name([x509.NameAttribute(ObjectIdentifier("1.2.3.4.5.6"), "custom"),
+                          x509.NameAttribute(NameOID.COMMON_NAME, "host")])
+        attributes = uc.name_fields(name)["attributes"]
+        assert attributes == [{"attribute": "1.2.3.4.5.6", "value": "custom"},
+                              {"attribute": "CN", "value": "host"}]
+
+    def test_naive_validity_dates_get_utc(self):
+        class OldCert:  # cryptography before 42 has only the naive properties
+            not_valid_before = datetime(2026, 1, 1)
+            not_valid_after = datetime(2026, 4, 1)
+
+        before, after = uc.validity_dates(OldCert())
+        assert before == datetime(2026, 1, 1, tzinfo=timezone.utc)
+        assert after.tzinfo is timezone.utc
+
+    def test_unparseable_extensions(self):
+        class Cert:
+            @property
+            def extensions(self):
+                raise ValueError("duplicate extension")
+
+        extensions, problem = uc.extension_fields(Cert())
+        assert problem == "extensions could not be parsed: duplicate extension"
+        assert extensions == uc.empty_extensions()  # every field None, `other` empty
+
+    def test_unknown_version(self, monkeypatch, leaf_der):
+        real_load = x509.load_der_x509_certificate
+
+        class OddVersion:
+            def __init__(self, cert):
+                self._cert = cert
+
+            def __getattr__(self, name):
+                return getattr(self._cert, name)
+
+            @property
+            def version(self):
+                raise x509.InvalidVersion("unknown version", 7)
+
+        monkeypatch.setattr(uc.x509, "load_der_x509_certificate", lambda der: OddVersion(real_load(der)))
+        fields, _ = uc.describe_certificate(leaf_der, 0)
+        assert fields["version"] is None
+        assert fields["subject"]["rfc4514"] == "C=SG,O=Example Org,CN=example.com"
+
+    def test_extension_problem_becomes_a_note(self, monkeypatch, leaf_der):
+        monkeypatch.setattr(uc, "read_certificates", lambda *a, **k: session([leaf_der]))
+        monkeypatch.setattr(uc, "extension_fields",
+                            lambda cert: (uc.empty_extensions(), "extensions could not be parsed: bad"))
+        result = uc.certificate_report("https://example.com", now=NOW)
+        assert "certificate 0: extensions could not be parsed: bad" in result["notes"]
+        assert uc.NO_SAN_NOTE in result["notes"]  # the SAN couldn't be read either
+
+
+class TestBasicConstraintsPathLength:
+    def test_path_length_shown(self, monkeypatch):
+        der, _ = make_cert(ca=True, san=(), full=False)
+        monkeypatch.setattr(uc, "read_certificates", lambda *a, **k: session([der]))
+        report = uc.format_result(uc.certificate_report("https://example.com", now=NOW))
+        assert "Basic constraints (critical): CA true, path length 0" in report
+
+
+@pytest.fixture
+def reimport(monkeypatch):
+    """Reload url_certificate with some packages unimportable; reload it again
+    afterwards so later tests see the real imports."""
+
+    def load(*names):
+        for name in names:
+            monkeypatch.setitem(sys.modules, name, None)
+        return importlib.reload(uc)
+
+    yield load
+    monkeypatch.undo()
+    importlib.reload(uc)
+
+
+class TestOptionalImports:
+    def test_without_cryptography(self, reimport, capsys):
+        mod = reimport("cryptography", "cryptography.x509", "cryptography.x509.oid",
+                       "cryptography.hazmat.primitives.asymmetric",
+                       "cryptography.hazmat.primitives.serialization")
+        assert mod.x509 is None
+        with pytest.raises(SystemExit) as exc:
+            mod.main(["https://example.com"])
+        assert exc.value.code == 1
+        assert capsys.readouterr().err.strip() == f"Error: {mod.CRYPTOGRAPHY_MISSING}"
+
+    def test_without_certifi_uses_system_store_only(self, reimport, monkeypatch):
+        mod = reimport("certifi")
+        assert mod.certifi is None
+        loaded = []
+
+        class Context:
+            def load_verify_locations(self, cafile):
+                loaded.append(cafile)
+
+        monkeypatch.setattr(mod.ssl, "create_default_context", Context)
+        mod.trust_context()
+        assert loaded == []
+
+    def test_real_imports_restored(self):
+        assert uc.x509 is x509

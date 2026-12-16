@@ -357,7 +357,8 @@ def extension_fields(cert):
     """The decoded extensions, each with its critical flag (None if absent).
 
     Returns (extensions, problem): `problem` is a message when the extensions
-    couldn't be parsed at all (then every field is None), else None.
+    couldn't be parsed at all (then every field is None and `other` is empty,
+    as from empty_extensions()), else None.
     """
     result = empty_extensions()
     try:
@@ -579,10 +580,6 @@ def certificate_report(url, timeout=TIMEOUT_SECONDS, chain=False, pem=False, now
 
 
 # --- Report -----------------------------------------------------------------
-
-
-def yes_no(flag):
-    return "yes" if flag else "no"
 
 
 def crit(ext):
