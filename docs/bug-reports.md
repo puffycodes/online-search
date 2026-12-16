@@ -21,4 +21,19 @@ never reused or changed, so commits and other documents can refer to it.
       backend (...); leave out --show to write the chart to a PNG instead`.
       Checked on Windows with `MPLBACKEND=agg` standing in for a headless machine;
       not rerun on Ubuntu.
-        
+
+- **BR-2026-002** — 16 December 2026:
+    - Found while adding tests, not seen in a live run: `air_quality.us_aqi_category()`
+      labelled a `NaN` US AQI `Hazardous`, the worst category.
+    - `NaN` fails every comparison, so it fell through every EPA band to the function's
+      last line, which returned `Hazardous`. Open-Meteo sends a missing value as JSON
+      `null`, which was already handled, but Python's `json` module also reads a bare
+      `NaN`. A `NaN` would also have printed as `nan (Hazardous)` in the report and as
+      invalid JSON (`NaN`) with `--json`. In the `--forecast` daily worst hour (also used
+      by `trip_weather.py`), `max()` returned `NaN` when it was the day's first hour and
+      ignored it in a later one.
+    - **Status: fixed** on 2026-12-16, in commit `f10c359`, which adds
+      `air_quality.reading()`: a `NaN` reading is treated as missing, like `null`. It
+      gets no category, `daily_maxima()` skips it, and `get_air_quality()` turns it
+      into `None`. Covered by offline tests; there's no live case to rerun, since
+      Open-Meteo hasn't been seen sending `NaN`.

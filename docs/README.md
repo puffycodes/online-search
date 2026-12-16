@@ -26,7 +26,7 @@ the repo does to comply, and what is still open.
 
 ## Bug reports
 
-[`bug-reports.md`](bug-reports.md) records problems seen when running the scripts,
+[`bug-reports.md`](bug-reports.md) records problems seen when running the scripts or found while testing them,
 each labelled `BR-<YYYY>-<NNN>` (year, then a running number within it) and dated,
 with its status (open, known limitation, or fixed and in which commit).
 
