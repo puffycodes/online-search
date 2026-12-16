@@ -1,8 +1,13 @@
-"""Tests for app/stock_information/stock_info_server: symbol validation, quote assembly, HTTP handler, arg parsing."""
+"""Tests for app/stock_information/stock_info_server: symbol validation, quote assembly,
+HTTP handler, arg parsing, main() (with a fake server), and a real server on 127.0.0.1
+driven over HTTP (stock_data stubbed, so nothing leaves the machine)."""
 
 import io
 import json
 import sys
+import threading
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -283,3 +288,169 @@ class TestParseArgs:
         with pytest.raises(SystemExit) as exc:
             sis.parse_args(["--port", "abc"])
         assert exc.value.code == 2
+
+
+class FakeServer:
+    """Stand-in for ThreadingHTTPServer: records how main() uses it."""
+
+    instances = []
+
+    def __init__(self, address, handler, stop=KeyboardInterrupt):
+        self.address, self.handler, self.stop = address, handler, stop
+        self.closed = False
+        FakeServer.instances.append(self)
+
+    def serve_forever(self):
+        raise self.stop()
+
+    def server_close(self):
+        self.closed = True
+
+
+class TestMain:
+    @pytest.fixture(autouse=True)
+    def _reset(self):
+        FakeServer.instances.clear()
+
+    def test_serves_until_ctrl_c_then_closes(self, monkeypatch, capsys):
+        monkeypatch.setattr(sis, "ThreadingHTTPServer", FakeServer)
+        sis.main(["--host", "0.0.0.0", "--port", "9200"])
+        server, = FakeServer.instances
+        assert server.address == ("0.0.0.0", 9200)
+        assert server.handler is sis.StockInfoHandler
+        assert server.closed
+        assert capsys.readouterr().out.strip() == (
+            "Serving Stock Information at http://0.0.0.0:9200/ (Ctrl+C to stop)")
+
+    def test_default_address(self, monkeypatch, capsys):
+        monkeypatch.setattr(sis, "ThreadingHTTPServer", FakeServer)
+        sis.main([])
+        assert FakeServer.instances[0].address == ("127.0.0.1", 8000)
+
+    def test_closes_the_socket_on_an_unexpected_error(self, monkeypatch, capsys):
+        monkeypatch.setattr(sis, "ThreadingHTTPServer",
+                            lambda address, handler: FakeServer(address, handler, stop=RuntimeError))
+        with pytest.raises(RuntimeError):
+            sis.main([])
+        assert FakeServer.instances[0].closed
+
+
+def _strict_json(body):
+    """Parse as a browser's JSON.parse would: NaN / Infinity are errors."""
+    def refuse(constant):
+        raise ValueError(f"not valid JSON for a browser: {constant}")
+
+    return json.loads(body, parse_constant=refuse)
+
+
+@pytest.fixture
+def live_server(monkeypatch):
+    """The real handler on a real ThreadingHTTPServer at 127.0.0.1 (a free port), with
+    stock_data's quote and fundamentals stubbed; yields a get(path, method) helper."""
+    seen = []
+    monkeypatch.setattr(sis.stock_data, "quote",
+                        lambda symbol: seen.append(("quote", symbol)) or _quote(symbol=symbol))
+    monkeypatch.setattr(sis.stock_data, "fundamentals_view",
+                        lambda symbol: seen.append(("fundamentals", symbol)) or _fundamentals())
+    monkeypatch.setattr(sis.StockInfoHandler, "log_message", lambda *a: None)
+    server = sis.ThreadingHTTPServer(("127.0.0.1", 0), sis.StockInfoHandler)
+    # A short poll interval so shutdown() returns quickly (the default is 0.5 s).
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01},
+                              daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def get(path, method="GET"):
+        request = urllib.request.Request(base + path, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, dict(response.headers), response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, dict(error.headers), error.read()
+
+    get.seen = seen
+    yield get
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=5)
+
+
+class TestLiveServer:
+    @pytest.mark.parametrize("path", ["/", "/index.html", "/?symbol=AAPL"])
+    def test_page(self, live_server, path):
+        status, headers, body = live_server(path)
+        assert status == 200
+        assert headers["Content-Type"] == "text/html; charset=utf-8"
+        assert headers["Cache-Control"] == "no-store"
+        assert int(headers["Content-Length"]) == len(body)
+        assert body.decode("utf-8") == sis.PAGE_HTML
+        assert live_server.seen == []  # the page itself fetches nothing
+
+    def test_quote(self, live_server):
+        status, headers, body = live_server("/api/quote?symbol=%20vod.l%20")
+        assert status == 200
+        assert headers["Content-Type"] == "application/json; charset=utf-8"
+        assert headers["Cache-Control"] == "no-store"
+        assert int(headers["Content-Length"]) == len(body)
+        assert live_server.seen == [("quote", "VOD.L")]  # stripped and upper-cased
+        info = _strict_json(body)
+        assert info["symbol"] == "VOD.L" and info["price"] == 12.34
+        assert info["change"] == 1.14
+
+    def test_index_symbol_url_encoded(self, live_server):
+        assert live_server("/api/quote?symbol=%5Egspc")[0] == 200
+        assert live_server.seen == [("quote", "^GSPC")]
+
+    def test_valuation_is_browser_safe_json(self, live_server):
+        status, headers, body = live_server("/api/valuation?symbol=aaa")
+        assert status == 200
+        assert live_server.seen == [("fundamentals", "AAA")]
+        payload = _strict_json(body)
+        assert payload["symbol"] == "AAA"
+        assert payload["summary"] == sis.summarize_estimates(payload)
+        assert payload["indicators"]["trailing_pe"] == 20.0
+
+    @pytest.mark.parametrize("path, message", [
+        ("/api/quote", "invalid stock symbol ''"),
+        ("/api/quote?symbol=a%2Fb", "invalid stock symbol 'a/b'"),
+        ("/api/valuation?symbol=%3Cscript%3E", "invalid stock symbol '<script>'"),
+    ])
+    def test_bad_symbol_400_without_fetching(self, live_server, path, message):
+        status, _, body = live_server(path)
+        assert (status, json.loads(body)) == (400, {"error": message})
+        assert live_server.seen == []
+
+    def test_quote_without_price_502(self, live_server, monkeypatch):
+        monkeypatch.setattr(sis.stock_data, "quote", lambda symbol: _quote(price=None))
+        status, _, body = live_server("/api/quote?symbol=AAA")
+        assert status == 502
+        assert json.loads(body) == {
+            "error": "failed to fetch quote for 'AAA': no price data returned for symbol"}
+
+    def test_valuation_without_fundamentals_502(self, live_server, monkeypatch):
+        monkeypatch.setattr(sis.stock_data, "fundamentals_view",
+                            lambda symbol: {**_fundamentals(), "price": None})
+        status, _, body = live_server("/api/valuation?symbol=AAA")
+        assert status == 502
+        assert json.loads(body) == {
+            "error": "failed to fetch valuation for 'AAA': no usable fundamentals returned"}
+
+    def test_provider_down_502(self, live_server, monkeypatch):
+        def down(symbol):
+            raise requests.ConnectionError("connection refused")
+
+        monkeypatch.setattr(sis.stock_data, "quote", down)
+        status, _, body = live_server("/api/quote?symbol=AAA")
+        assert status == 502
+        assert json.loads(body)["error"] == "failed to fetch quote for 'AAA': connection refused"
+
+    def test_unknown_path_404(self, live_server):
+        status, _, body = live_server("/api/fundamentals?symbol=AAA")
+        assert (status, json.loads(body)) == (404, {"error": "not found"})
+        assert live_server.seen == []
+
+    @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
+    def test_only_get_is_served(self, live_server, method):
+        # BaseHTTPRequestHandler answers a method with no do_<METHOD> with 501.
+        assert live_server("/api/quote?symbol=AAA", method=method)[0] == 501
+        assert live_server.seen == []
