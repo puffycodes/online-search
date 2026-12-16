@@ -165,3 +165,59 @@ class TestMain:
         with pytest.raises(SystemExit) as exc:
             agent.main([flag, bad])
         assert exc.value.code == 2
+
+
+class TestMainText:
+    STOCK = {"symbol": "NVDA", "name": "NVIDIA Corporation", "volume": 1234567, "price": 120.5,
+             "change_percent": -2.25, "_exchange": "nasdaq"}
+    OTHER = {"symbol": "F", "name": "Ford Motor Company", "volume": 9_000_000, "price": 11.0,
+             "change_percent": 0.5, "_exchange": "nyse"}
+    STORY = {"id": 1, "title": "NVDA ships a chip", "score": 300, "descendants": 45}
+
+    def test_no_overlap_names_the_counts(self, monkeypatch, capsys):
+        monkeypatch.setattr(agent, "find_stock_buzz", lambda **k: ([], [1, 2, 3], [4, 5]))
+        agent.main([])
+        assert capsys.readouterr().out.splitlines()[-1] == (
+            "No overlap found between the top 3 volume stocks and the top 2 tech discussions.")
+
+    def test_progress_line_and_limits_passed(self, monkeypatch, capsys):
+        seen = {}
+        monkeypatch.setattr(agent, "find_stock_buzz", lambda **k: seen.update(k) or ([], [], []))
+        agent.main(["--stock-limit", "5", "--discussion-limit", "40"])
+        assert seen == {"limit_per_exchange": 5, "discussion_limit": 40}
+        assert capsys.readouterr().out.startswith(
+            "Fetching top 5 NYSE + top 5 Nasdaq stocks by volume, and searching the "
+            "top 40 tech discussions...\n\n")
+
+    def test_json_has_no_progress_line(self, monkeypatch, capsys):
+        monkeypatch.setattr(agent, "find_stock_buzz", lambda **k: ([], [], []))
+        agent.main(["--json"])
+        assert capsys.readouterr().out.strip() == "[]"
+
+    def test_ranked_blocks_with_blank_lines(self, monkeypatch, capsys):
+        results = [{"stock": self.STOCK, "discussions": [self.STORY]},
+                   {"stock": self.OTHER, "discussions": [dict(self.STORY, id=2, title="Ford EV")]}]
+        monkeypatch.setattr(agent, "find_stock_buzz",
+                            lambda **k: (results, [self.STOCK, self.OTHER], [self.STORY]))
+        agent.main([])
+        out = capsys.readouterr().out
+        first = agent.format_result(1, agent.result_to_dict(results[0]))
+        second = agent.format_result(2, agent.result_to_dict(results[1]))
+        assert out.endswith(f"{first}\n\n{second}\n\n")
+        assert first.splitlines() == [
+            "1. NVDA - NVIDIA Corporation (NASDAQ)",
+            "   Volume: 1,234,567  |  Price: 120.50  |  Change: -2.25%",
+            '   - "NVDA ships a chip" (Score: 300, Comments: 45)',
+            "     https://news.ycombinator.com/item?id=1",
+        ]
+        assert "Change: +0.50%" in second  # a gain gets its sign
+
+    def test_error_in_text_mode(self, monkeypatch, capsys):
+        def boom(**k):
+            raise ValueError("screener answered with no quotes")
+
+        monkeypatch.setattr(agent, "find_stock_buzz", boom)
+        with pytest.raises(SystemExit) as exc:
+            agent.main([])
+        assert exc.value.code == 1
+        assert capsys.readouterr().err.strip() == "Error: screener answered with no quotes"

@@ -138,3 +138,46 @@ class _FixedDate(dt.date):
     @classmethod
     def today(cls):
         return cls(2026, 10, 21)
+
+
+class TestExtractRowsOddItems:
+    def test_items_that_are_not_bars_skipped(self):
+        rows, notes = eod.extract_rows([None, "oops", 3, _bar("2026-10-20")])
+        assert [r["date"] for r in rows] == ["2026-10-20"] and notes == []
+
+    def test_bar_without_date_skipped(self):
+        rows, _ = eod.extract_rows([_bar(None), _bar(""), _bar("2026-10-20")])
+        assert [r["date"] for r in rows] == ["2026-10-20"]
+
+    def test_same_warning_noted_once(self):
+        warning = "Data is limited by one year as you have free subscription"
+        rows, notes = eod.extract_rows([_bar("2026-10-19", warning=warning),
+                                        _bar("2026-10-20", warning=warning)])
+        assert notes == [warning] and len(rows) == 2
+
+
+class TestMainText:
+    WARNING = "Data is limited by one year as you have free subscription"
+
+    def _wire(self, monkeypatch, bars):
+        monkeypatch.setattr(eod, "fetch_eod", lambda symbol, first, final, key: bars)
+        monkeypatch.setattr(daily_prices.dt, "date", _FixedDate)
+
+    def test_note_then_blank_line_then_table(self, monkeypatch, capsys, api_key):
+        self._wire(monkeypatch, [_bar("2026-10-20", warning=self.WARNING)])
+        eod.main(["AAPL.US"])
+        lines = capsys.readouterr().out.splitlines()
+        assert lines[:3] == [f"Note: {self.WARNING}", "", "AAPL.US - EODHD - 1 session(s)"]
+
+    def test_note_and_nothing_in_the_window(self, monkeypatch, capsys, api_key):
+        # The free plan answers an old window with one recent bar outside it.
+        self._wire(monkeypatch, [_bar("2026-10-20", warning=self.WARNING)])
+        eod.main(["AAPL.US", "--start", "2020-01-01", "--end", "2020-01-31"])
+        assert capsys.readouterr().out.splitlines() == [
+            f"Note: {self.WARNING}", "No settled price data found for AAPL.US."]
+
+    def test_note_in_json_with_empty_prices(self, monkeypatch, capsys, api_key):
+        self._wire(monkeypatch, [_bar("2026-10-20", warning=self.WARNING)])
+        eod.main(["AAPL.US", "--start", "2020-01-01", "--end", "2020-01-31", "--json"])
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["notes"] == [self.WARNING] and payload["prices"] == []

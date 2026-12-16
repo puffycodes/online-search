@@ -315,3 +315,23 @@ class TestMainForecast:
             aq.main(["zzz", "--forecast", "--json"])
         assert exc.value.code == 1
         assert "No location found" in json.loads(capsys.readouterr().err)["error"]
+
+
+class TestFetchCurrentAirQuality:
+    def test_request(self, monkeypatch):
+        calls = []
+        current = {"time": "2026-12-16T10:00", "us_aqi": 42}
+        monkeypatch.setattr(aq, "fetch_json",
+                            lambda url, params: calls.append((url, params)) or {"current": current})
+        assert aq.fetch_current_air_quality(1.29, 103.85) == current
+        url, params = calls[0]
+        assert url == "https://air-quality-api.open-meteo.com/v1/air-quality"
+        assert params == {"latitude": 1.29, "longitude": 103.85,
+                          "current": aq.CURRENT_FIELDS, "timezone": "auto"}
+        for field in ("us_aqi", "european_aqi", "pm2_5", "birch_pollen"):
+            assert field in params["current"].split(",")
+
+    @pytest.mark.parametrize("data", [{}, {"current": None}, {"current": {}}])
+    def test_no_current_block_is_empty(self, monkeypatch, data):
+        monkeypatch.setattr(aq, "fetch_json", lambda url, params: data)
+        assert aq.fetch_current_air_quality(0, 0) == {}
