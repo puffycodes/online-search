@@ -366,3 +366,105 @@ class TestMain:
         with pytest.raises(SystemExit) as exc:
             ubl.main(["https://example.com/", *args])
         assert exc.value.code == 2
+
+
+def _rec(url, status, status_code=None, reason=None, final_url=None, error=None, text="", **extra):
+    record = {"url": url, "text": text, "status": status, "status_code": status_code,
+              "reason": reason, "final_url": final_url, "error": error}
+    record.update(extra)
+    return record
+
+
+def _report(links, **overrides):
+    """A check_page()-shaped result for format_result()."""
+    counts = dict.fromkeys(ubl.STATUSES, 0)
+    for record in links:
+        counts[record["status"]] += 1
+    result = {
+        "url": PAGE, "final_url": PAGE, "link_count": len(links), "checked": len(links),
+        "max_links": 100, "scope": "all", "counts": counts,
+        "skipped": {"non_http": 0, "same_page": 0, "duplicates": 0, "out_of_scope": 0, "over_cap": 0},
+        "ai_input_warning": None, "robots_disallow_note": None, "links": links,
+    }
+    result.update(overrides)
+    return result
+
+
+class TestFormatResultDetails:
+    def test_archive_lines(self):
+        links = [
+            _rec("https://a.example/x", "broken", 404, "Not Found",
+                 archived={"url": "https://web.archive.org/web/2024/https://a.example/x"},
+                 archive_error=None),
+            _rec("https://b.example/y", "broken", 410, "Gone", archived=None, archive_error=None),
+            _rec("https://c.example/z", "unreachable", error="c.example: DNS failure",
+                 archived=None, archive_error="429 Too Many Requests"),
+            _rec("https://d.example/w", "broken", 404, "Not Found"),  # not looked up
+        ]
+        lines = ubl.format_result(_report(links)).splitlines()
+        i = lines.index("  404 Not Found  https://a.example/x")
+        assert lines[i + 1] == "    Archived copy: https://web.archive.org/web/2024/https://a.example/x"
+        i = lines.index("  410 Gone  https://b.example/y")
+        assert lines[i + 1] == "    Archived copy: none found in the Wayback Machine"
+        i = lines.index("  https://c.example/z")
+        assert lines[i + 1] == "    c.example: DNS failure"
+        assert lines[i + 2] == "    Archived copy: lookup failed (429 Too Many Requests)"
+        i = lines.index("  404 Not Found  https://d.example/w")
+        assert i == len(lines) - 1 or not lines[i + 1].startswith("    Archived")
+
+    def test_robots_notes_after_the_page_line(self):
+        out = ubl.format_result(_report(
+            [], ai_input_warning="example.com's robots.txt opts out of AI input",
+            robots_disallow_note="example.com's robots.txt asks automated clients not to fetch /docs/"))
+        assert out.splitlines()[:3] == [
+            f"Page: {PAGE}",
+            "Note: example.com's robots.txt opts out of AI input",
+            "Note: example.com's robots.txt asks automated clients not to fetch /docs/",
+        ]
+
+    def test_no_redirect_line_when_the_page_did_not_move(self):
+        assert "Redirected to:" not in ubl.format_result(_report([]))
+
+    def test_redirect_with_and_without_note(self):
+        links = [
+            _rec("https://e.example/old", "redirected", 200, "OK", final_url="https://e.example/",
+                 note="redirects to a home page; the linked page may be gone"),
+            _rec("https://f.example/a", "redirected", 200, "OK", final_url="https://f.example/b"),
+        ]
+        out = ubl.format_result(_report(links))
+        assert out.endswith(
+            "Redirected (2):\n"
+            "  https://e.example/old\n    -> https://e.example/\n"
+            "    Note: redirects to a home page; the linked page may be gone\n"
+            "  https://f.example/a\n    -> https://f.example/b")
+
+    def test_section_order_and_titles(self):
+        links = [
+            _rec("https://ok.example/", "ok", 200, "OK"),
+            _rec("https://r.example/", "redirected", 200, "OK", final_url="https://r.example/new"),
+            _rec("https://s.example/", "skipped_robots", error="s.example's robots.txt disallows /"),
+            _rec("https://bl.example/", "blocked", 403, None),
+            _rec("https://u.example/", "unreachable", error="timed out"),
+            _rec("https://br.example/", "broken", 404, "Not Found", text="Docs"),
+        ]
+        out = ubl.format_result(_report(links), show_ok=True)
+        titles = [line for line in out.splitlines() if line.endswith(":") and not line.startswith(" ")]
+        assert titles == [
+            "Broken (1):", "Unreachable (1):",
+            "Blocked (refused this client; may work in a browser) (1):",
+            "Not checked (robots.txt disallows it or couldn't be read) (1):",
+            "Redirected (1):", "OK (1):",
+        ]
+        assert '  404 Not Found  https://br.example/  "Docs"' in out
+        assert "  403  https://bl.example/" in out  # no reason: just the code
+
+    def test_show_ok_without_ok_links_adds_nothing(self):
+        out = ubl.format_result(_report([_rec("https://br.example/", "broken", 404, "Not Found")]),
+                                show_ok=True)
+        assert "OK (" not in out
+
+    def test_every_left_out_reason(self):
+        skipped = {"non_http": 2, "same_page": 1, "duplicates": 3, "out_of_scope": 4, "over_cap": 5}
+        out = ubl.format_result(_report([], skipped=skipped, scope="same-site", link_count=15))
+        assert ("Links found: 15; checked: 0 (left out: 2 non-web, 1 back to this page, "
+                "3 duplicate, 4 outside --scope same-site, 5 over the cap of 100)") in out
