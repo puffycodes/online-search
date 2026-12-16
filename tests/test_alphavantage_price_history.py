@@ -178,3 +178,118 @@ class TestMain:
             av.main(["AAPL", "--end", "2026-10-01", "--json"])
         assert exc.value.code == 1
         assert "--end requires --start" in json.loads(capsys.readouterr().err)["error"]
+
+
+class TestFetchDailyShapes:
+    def _respond(self, monkeypatch, json_data):
+        monkeypatch.setattr(av.requests, "get", lambda url, **kw: FakeResponse(json_data=json_data))
+
+    @pytest.mark.parametrize("body", [[{"error": "x"}], "rate limited", 42])
+    def test_non_object_answer(self, monkeypatch, body):
+        self._respond(monkeypatch, body)
+        with pytest.raises(ValueError, match="unexpected response: "):
+            av.fetch_daily("AAA", KEY)
+
+    def test_body_that_is_not_json(self, monkeypatch, capsys, api_key):
+        # requests raises a ValueError subclass, which main() reports like a refusal.
+        error = requests.exceptions.JSONDecodeError("Expecting value", "<html>", 0)
+        self._respond(monkeypatch, error)
+        with pytest.raises(requests.exceptions.JSONDecodeError):
+            av.fetch_daily("AAA", KEY)
+        with pytest.raises(SystemExit) as exc:
+            av.main(["AAA", "--json"])
+        assert exc.value.code == 1
+        assert json.loads(capsys.readouterr().err)["error"].startswith(
+            "failed to fetch prices for 'AAA': Expecting value")
+
+    def test_long_non_object_answer_cut_to_200_characters(self, monkeypatch):
+        self._respond(monkeypatch, ["x" * 500])
+        with pytest.raises(ValueError) as exc:
+            av.fetch_daily("AAA", KEY)
+        assert len(str(exc.value)) == len("unexpected response: ") + 200
+
+    def test_empty_message_key_is_not_a_refusal(self, monkeypatch):
+        payload = dict(_payload(["2026-10-20"]), Information="")
+        self._respond(monkeypatch, payload)
+        assert av.fetch_daily("AAA", KEY) is payload
+
+    def test_first_message_key_wins(self, monkeypatch):
+        self._respond(monkeypatch, {"Information": "daily limit reached", "Note": "slow down"})
+        with pytest.raises(ValueError, match="^daily limit reached$"):
+            av.fetch_daily("AAA", KEY)
+
+    def test_series_that_is_not_an_object(self, monkeypatch):
+        self._respond(monkeypatch, {av.SERIES_KEY: []})
+        with pytest.raises(ValueError, match="no 'Time Series \\(Daily\\)' in the response"):
+            av.fetch_daily("AAA", KEY)
+
+
+class TestMainTextAndWindow:
+    def _wire(self, monkeypatch, payload):
+        seen = []
+        monkeypatch.setattr(av, "fetch_daily",
+                            lambda symbol, key, full=False: seen.append((symbol, key, full)) or payload)
+        monkeypatch.setattr(daily_prices.dt, "date", _FixedDate)
+        return seen
+
+    def test_note_then_blank_line_then_table(self, monkeypatch, capsys, api_key):
+        self._wire(monkeypatch, _payload(_sessions(100, start=dt.date(2026, 6, 1))))
+        av.main(["RELIANCE.BSE", "--start", "2026-01-01", "--end", "2026-06-02"])
+        lines = capsys.readouterr().out.splitlines()
+        assert lines[0].startswith("Note: Only the latest 100 sessions are available (from 2026-06-01)")
+        assert lines[1] == ""
+        assert lines[2] == "RELIANCE.BSE - Alpha Vantage - 2 session(s)"
+
+    def test_no_note_no_blank_line(self, monkeypatch, capsys, api_key):
+        self._wire(monkeypatch, _payload(["2026-10-20"]))
+        av.main(["TSCO.LON"])
+        assert capsys.readouterr().out.startswith("TSCO.LON - Alpha Vantage - 1 session(s)")
+
+    def test_empty_window_text(self, monkeypatch, capsys, api_key):
+        self._wire(monkeypatch, _payload(["2026-10-20"]))
+        av.main(["TSCO.LON", "--start", "2026-01-05", "--end", "2026-01-09"])
+        assert capsys.readouterr().out == "No settled price data found for TSCO.LON.\n"
+
+    def test_empty_window_json(self, monkeypatch, capsys, api_key):
+        self._wire(monkeypatch, _payload(["2026-10-20"]))
+        av.main(["TSCO.LON", "--start", "2026-01-05", "--end", "2026-01-09", "--json"])
+        assert json.loads(capsys.readouterr().out)["prices"] == []
+
+    def test_note_and_empty_window_text(self, monkeypatch, capsys, api_key):
+        self._wire(monkeypatch, _payload(_sessions(100, start=dt.date(2026, 6, 1))))
+        av.main(["RELIANCE.BSE", "--start", "2026-01-01", "--end", "2026-01-31"])
+        lines = capsys.readouterr().out.splitlines()
+        assert lines[0].startswith("Note: Only the latest 100 sessions")
+        assert lines[1:] == ["No settled price data found for RELIANCE.BSE."]
+
+    def test_start_end_window_inclusive(self, monkeypatch, capsys, api_key):
+        self._wire(monkeypatch, _payload([f"2026-10-{d:02d}" for d in range(12, 21)]))
+        av.main(["TSCO.LON", "--start", "2026-10-14", "--end", "2026-10-16", "--json"])
+        dates = [r["date"] for r in json.loads(capsys.readouterr().out)["prices"]]
+        assert dates == ["2026-10-14", "2026-10-15", "2026-10-16"]
+
+    def test_default_window_is_last_31_days(self, monkeypatch, capsys, api_key):
+        # Today is pinned to 2026-10-21, so the default window starts on 2026-09-20.
+        self._wire(monkeypatch, _payload(["2026-09-19", "2026-09-20", "2026-10-20"]))
+        av.main(["TSCO.LON", "--json"])
+        dates = [r["date"] for r in json.loads(capsys.readouterr().out)["prices"]]
+        assert dates == ["2026-09-20", "2026-10-20"]
+
+    def test_full_passed_through_and_no_note(self, monkeypatch, capsys, api_key):
+        seen = self._wire(monkeypatch, _payload(_sessions(100, start=dt.date(2026, 6, 1))))
+        av.main(["RELIANCE.BSE", "--start", "2026-01-01", "--full", "--json"])
+        assert seen == [("RELIANCE.BSE", KEY, True)]
+        assert json.loads(capsys.readouterr().out)["notes"] == []
+
+    def test_compact_by_default(self, monkeypatch, capsys, api_key):
+        seen = self._wire(monkeypatch, _payload(["2026-10-20"]))
+        av.main(["TSCO.LON", "--json"])
+        assert seen == [("TSCO.LON", KEY, False)]
+
+    def test_bad_date_reported_before_the_key_is_needed(self, monkeypatch, capsys):
+        monkeypatch.setattr(av, "load_dotenv", lambda *a, **k: pytest.fail("read .env"))
+        monkeypatch.delenv("ALPHAVANTAGE_API_KEY", raising=False)
+        with pytest.raises(SystemExit) as exc:
+            av.main(["AAPL", "--start", "2026-13-01"])
+        assert exc.value.code == 1
+        assert "invalid date" in capsys.readouterr().err
