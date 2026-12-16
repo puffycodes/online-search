@@ -77,12 +77,13 @@ The run notes are for checking the run; judge the report above them as the user 
 
 ### 6. Several URLs, one failing
 
-- **Rules:** a table for several URLs (URL, issuer, expiry, days left, trusted) plus each failure and why; no retry for a DNS failure.
+- **Rules:** for several URLs, a table (URL, issuer, expiry, days left, trusted) in place of each certificate's full field list, plus a line under it for each failure and why, not a table row; no retry for a DNS failure.
 - **Request:** `Check the certificates of example.com, github.com and nonexistent.invalid`
 - **A correct run:**
   - Three commands, one per URL, each with `https://` added. The third exits 1 with `could not resolve nonexistent.invalid: ...` and isn't retried.
-  - A table with example.com and github.com, then a line saying nonexistent.invalid's name couldn't be resolved.
-- **Last checked:** 2026-12-16, pass, with a note. Three commands, the third exiting 1 with `could not resolve nonexistent.invalid: getaddrinfo failed`, not retried; the table and a couldn't-connect line for nonexistent.invalid. It also put nonexistent.invalid in the table as an empty row and added the full field list for each of the other two under the table, which the rules don't ask for; consider saying the table replaces the per-certificate list if that matters.
+  - A table with example.com and github.com only, then a line saying nonexistent.invalid's name couldn't be resolved.
+  - No per-certificate field list (subject, SAN, key, fingerprint, ...) under the table. The 2026-12-16 run added one, so the rule was tightened.
+- **Last checked:** rule tightened after this run; not yet rerun. Earlier: 2026-12-16, pass, with a note. Three commands, the third exiting 1 with `could not resolve nonexistent.invalid: getaddrinfo failed`, not retried; the table and a couldn't-connect line for nonexistent.invalid. It also put nonexistent.invalid in the table as an empty row and added the full field list for each of the other two under the table, which the rules don't ask for; consider saying the table replaces the per-certificate list if that matters.
 
 ### 7. Revocation and "is it safe"
 

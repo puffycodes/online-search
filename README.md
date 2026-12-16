@@ -6788,7 +6788,7 @@ Subagent definitions are loaded when a Claude Code session starts, so a newly ad
 2. Runs `python3 url_certificate.py "URL" --json` once per URL, adding `--chain` when the user asks about the chain, intermediates, the root or why a certificate isn't trusted, and `--pem` only when the user wants the certificate itself.
 3. Answers what the user asked first (just the expiry, the issuer, the names), and for such a narrow question stops there; otherwise reports the subject, issuer, validity and days left, SAN names, hostname match, trust, key, signature algorithm, validation level and SHA-256 fingerprint. Further detail (serial, key usages, OCSP / CRL URLs, policies, CT timestamps, TLS version and cipher) only when asked; revocation and safety only when asked about; never the script's path or commands. With the chain, one line per certificate from server to root.
 4. Puts problems at the top, working each out from the fields rather than only from `verification_error` (which names one reason): expired or not yet valid, expiring within 30 days, hostname mismatch, self-signed, not trusted (with the reason), an RSA key under 2048 bits, a SHA-1 signature on anything but a self-signed root.
-5. For several URLs, gives a table (URL, issuer, expiry, days left, trusted) plus any that failed and why.
+5. For several URLs, gives a table (URL, issuer, expiry, days left, trusted) in place of each certificate's full details, which it adds only when asked, plus a line under it for each URL that failed and why (not a table row).
 6. Reports a connection or handshake failure differently from a certificate that was read but isn't trusted, retrying at most once and only for a transient network error.
 
 ### Configuration
