@@ -1,9 +1,14 @@
-"""Tests for app/hottest_discussions/hottest_discussions_server: page, limit parsing, discussions, HTTP handler, arg parsing."""
+"""Tests for app/hottest_discussions/hottest_discussions_server: page, limit parsing,
+discussions, HTTP handler, arg parsing, main() (with a fake server), and a real
+server on 127.0.0.1 driven over HTTP (Hacker News stubbed, so nothing leaves the machine)."""
 
 import io
 import json
 import re
 import sys
+import threading
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -143,3 +148,130 @@ class TestParseArgs:
         with pytest.raises(SystemExit) as exc:
             hds.parse_args(["--port", "abc"])
         assert exc.value.code == 2
+
+
+class FakeServer:
+    """Stand-in for ThreadingHTTPServer: records how main() uses it."""
+
+    instances = []
+
+    def __init__(self, address, handler, stop=KeyboardInterrupt):
+        self.address, self.handler, self.stop = address, handler, stop
+        self.closed = False
+        FakeServer.instances.append(self)
+
+    def serve_forever(self):
+        raise self.stop()
+
+    def server_close(self):
+        self.closed = True
+
+
+class TestMain:
+    @pytest.fixture(autouse=True)
+    def _reset(self):
+        FakeServer.instances.clear()
+
+    def test_serves_until_ctrl_c_then_closes(self, monkeypatch, capsys):
+        monkeypatch.setattr(hds, "ThreadingHTTPServer", FakeServer)
+        hds.main(["--port", "9100"])
+        server, = FakeServer.instances
+        assert server.address == ("127.0.0.1", 9100)
+        assert server.handler is hds.HottestDiscussionsHandler
+        assert server.closed
+        assert capsys.readouterr().out.strip() == (
+            "Serving Hottest Tech Discussions at http://127.0.0.1:9100/ (Ctrl+C to stop)")
+
+    def test_closes_the_socket_on_an_unexpected_error(self, monkeypatch, capsys):
+        monkeypatch.setattr(hds, "ThreadingHTTPServer",
+                            lambda address, handler: FakeServer(address, handler, stop=RuntimeError))
+        with pytest.raises(RuntimeError):
+            hds.main([])
+        assert FakeServer.instances[0].closed
+
+
+STORIES = [{"id": 1, "type": "story", "title": "Café ☕ launch", "score": 80, "descendants": 9,
+            "time": 1704067200, "url": "https://a.example"}]
+
+
+@pytest.fixture
+def live_server(monkeypatch):
+    """The real handler on a real ThreadingHTTPServer at 127.0.0.1 (a free port),
+    with Hacker News stubbed; yields a get(path, method) helper."""
+    seen = []
+    monkeypatch.setattr(hds.hn, "get_hottest_tech_discussions",
+                        lambda limit: seen.append(limit) or STORIES)
+    monkeypatch.setattr(hds.HottestDiscussionsHandler, "log_message", lambda *a: None)
+    server = hds.ThreadingHTTPServer(("127.0.0.1", 0), hds.HottestDiscussionsHandler)
+    # A short poll interval so shutdown() returns quickly (the default is 0.5 s).
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01},
+                              daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def get(path, method="GET"):
+        request = urllib.request.Request(base + path, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, dict(response.headers), response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, dict(error.headers), error.read()
+
+    get.seen = seen
+    yield get
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=5)
+
+
+class TestLiveServer:
+    @pytest.mark.parametrize("path", ["/", "/index.html", "/?utm=x"])
+    def test_page(self, live_server, path):
+        status, headers, body = live_server(path)
+        assert status == 200
+        assert headers["Content-Type"] == "text/html; charset=utf-8"
+        assert headers["Cache-Control"] == "no-store"
+        assert int(headers["Content-Length"]) == len(body)
+        assert 'value="10" selected' in body.decode("utf-8")
+        assert live_server.seen == []  # the page itself never fetches HN
+
+    def test_discussions_json(self, live_server):
+        status, headers, body = live_server("/api/discussions?limit=25")
+        assert status == 200
+        assert headers["Content-Type"] == "application/json; charset=utf-8"
+        assert headers["Cache-Control"] == "no-store"
+        assert int(headers["Content-Length"]) == len(body)  # bytes, with non-ASCII titles
+        payload = json.loads(body)
+        assert payload["limit"] == 25 and live_server.seen == [25]
+        assert payload["discussions"] == [hds.hn.story_to_dict(1, STORIES[0])]
+        assert payload["discussions"][0]["title"] == "Café ☕ launch"
+
+    def test_first_limit_value_wins(self, live_server):
+        assert live_server("/api/discussions?limit=50&limit=10")[0] == 200
+        assert live_server.seen == [50]
+
+    def test_bad_limit_400_without_fetching(self, live_server):
+        status, headers, body = live_server("/api/discussions?limit=11")
+        assert status == 400
+        assert json.loads(body) == {"error": "limit must be one of 10, 25, 50, got '11'"}
+        assert live_server.seen == []
+
+    def test_unknown_path_404(self, live_server):
+        status, headers, body = live_server("/api/other")
+        assert (status, json.loads(body)) == (404, {"error": "not found"})
+
+    def test_hn_down_502(self, live_server, monkeypatch):
+        def down(limit):
+            raise requests.ConnectionError("connection refused")
+
+        monkeypatch.setattr(hds.hn, "get_hottest_tech_discussions", down)
+        status, _, body = live_server("/api/discussions")
+        assert status == 502
+        assert json.loads(body) == {
+            "error": "failed to fetch discussions from Hacker News: connection refused"}
+
+    @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
+    def test_only_get_is_served(self, live_server, method):
+        # BaseHTTPRequestHandler answers a method with no do_<METHOD> with 501.
+        assert live_server("/api/discussions", method=method)[0] == 501
+        assert live_server.seen == []
