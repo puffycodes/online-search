@@ -18,7 +18,7 @@ crawlers; for those the API's own terms decide.
 | Yahoo Finance (chart, screener, quoteSummary) | `yahoo_finance.py`, the `quoteSummary` `stock_*.py` scripts, `market_top_volume.py`, `stock_tech_buzz_agent.py`, `app/stock_information/`, 6 agents | **Violates** robots.txt and terms | **Open:** price history moved to EODHD / Alpha Vantage on 2026-10-21 (`price_source.py`), with Yahoo back as an opt-in (`PRICE_PROVIDER=yahoo`, off by default) since 2026-10-26; the rest still to remove or replace |
 | `ddgs` default `"auto"` backend | `web_search_duckduckgo.py` | **Violated** robots.txt of Google, Yahoo, Startpage, Mojeek, Grokipedia | **Fixed** 2026-10-20: backend pinned to DuckDuckGo |
 | DuckDuckGo HTML results | `web_search_duckduckgo.py` | Grey area: allowed by robots.txt, no search API offered | Kept, last in the `web-search` chain |
-| Open-Meteo | `weather.py`, `weather_forecast.py`, `weather_history.py`, `air_quality.py`, 4 agents | Allowed; **attribution was missing** | **Fixed** 2026-10-20: CC BY 4.0 credit on every result |
+| Open-Meteo | `weather.py`, `weather_forecast.py`, `weather_history.py`, `air_quality.py`, `trip_weather.py`, `earthquakes.py` (place lookup only), 6 agents | Allowed; **attribution was missing** | **Fixed** 2026-10-20: CC BY 4.0 credit on every result |
 | Pages fetched by the `url_*.py` scripts | `url-*` agents, `hottest-tech-discussion-summary` | No robots.txt or AI opt-out check | **Fixed** 2026-10-20 for agent-chosen pages: `url_content.py --respect-robots`, always used by the research agent |
 | Hacker News API (Firebase) | `hn.py` and the HN scripts | Allowed | None |
 | HN Search (Algolia) | `hn_search.py`, `hn_thread.py` | Allowed, 10,000 requests/hour/IP | None |
@@ -108,7 +108,11 @@ option.
 - **Fix:** all four scripts end their report with `Data by Open-Meteo.com
   (https://open-meteo.com/), licensed under CC BY 4.0.` and add it to the JSON as
   `attribution` (`weather.ATTRIBUTION`); the four agents end their reports with a
-  credit line.
+  credit line. Two later scripts do the same: `trip_weather.py` (added 2026-10-21)
+  ends with `weather.ATTRIBUTION`, and `earthquakes.py` (added 2026-10-27), which
+  uses Open-Meteo only to look up the place, adds it to its USGS credit as
+  `Place lookup: ...`. Their agents (`trip-weather`, `earthquakes`) end with a credit
+  line too, making six scripts and six agents.
 
 ## Fetching pages
 
